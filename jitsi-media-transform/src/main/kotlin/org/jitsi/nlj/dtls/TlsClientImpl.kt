@@ -199,11 +199,23 @@ class TlsClientImpl(
         }
         val srtpProfileInformation =
             SrtpUtil.getSrtpProfileInformationFromSrtpProtectionProfile(chosenSrtpProtectionProfile)
-        srtpKeyingMaterial = context.exportKeyingMaterial(
-            ExporterLabel.dtls_srtp,
-            null,
+        val keyingMaterialLength =
             2 * (srtpProfileInformation.cipherKeyLength + srtpProfileInformation.cipherSaltLength)
-        )
+        // (D)TLS 1.3 always uses the exporter master secret; the fallback below only applies to (D)TLS 1.2
+        // sessions negotiated without extended_master_secret, for which BouncyCastle refuses to export.
+        if (!TlsUtils.isTLSv13(context) && !context.securityParameters.isExtendedMasterSecret) {
+            val masterSecret = context.securityParameters.masterSecret
+                ?: throw TlsFatalAlert(AlertDescription.internal_error, "No master secret to derive the SRTP keys")
+            srtpKeyingMaterial = DtlsUtils.exportKeyingMaterial(
+                context,
+                ExporterLabel.dtls_srtp,
+                null,
+                keyingMaterialLength,
+                masterSecret
+            )
+        } else {
+            srtpKeyingMaterial = context.exportKeyingMaterial(ExporterLabel.dtls_srtp, null, keyingMaterialLength)
+        }
     }
 
     override fun getSupportedVersions(): Array<ProtocolVersion> = DtlsConfig.config.supportedVersions
