@@ -19,6 +19,7 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory
 import io.kotest.core.spec.IsolationMode
 import io.kotest.core.spec.style.ShouldSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.mockk.every
 import io.mockk.mockk
@@ -27,6 +28,8 @@ import io.mockk.slot
 import io.mockk.unmockkConstructor
 import io.mockk.verify
 import io.mockk.verifyOrder
+import org.jitsi.config.withNewConfig
+import org.jitsi.videobridge.metrics.VideobridgeMetrics
 import org.jitsi.xmpp.extensions.colibri.ColibriStatsExtension
 import org.jitsi.xmpp.mucclient.MucClient
 import org.jitsi.xmpp.mucclient.MucClientConfiguration
@@ -37,7 +40,11 @@ class XmppConnectionTest : ShouldSpec() {
     override fun isolationMode() = IsolationMode.InstancePerLeaf
 
     init {
-        beforeSpec { mockkConstructor(MucClientManager::class) }
+        beforeSpec {
+            mockkConstructor(MucClientManager::class)
+            // Other specs can leave it set. The tests check that XmppConnection sets it.
+            VideobridgeMetrics.shuttingDown.set(false)
+        }
         afterSpec { unmockkConstructor(MucClientManager::class) }
 
         context("Removing a MUC client") {
@@ -61,7 +68,7 @@ class XmppConnectionTest : ShouldSpec() {
                 // Only the removed client gets the presence, not all clients.
                 verify(exactly = 0) { anyConstructed<MucClientManager>().setPresenceExtension(any()) }
             }
-            should("remove the client even if the presence fails") {
+            should("remove the client even if setting the presence throws") {
                 every { mucClient.setPresenceExtension(any()) } throws RuntimeException("test")
                 xmppConnection.removeMucClient(JsonNodeFactory.instance.objectNode().put("id", "shard1")) shouldBe true
                 verify(exactly = 1) { anyConstructed<MucClientManager>().removeMucClient("shard1") }
@@ -70,6 +77,45 @@ class XmppConnectionTest : ShouldSpec() {
                 xmppConnection.removeMucClient(JsonNodeFactory.instance.objectNode().put("id", "unknown")) shouldBe
                     false
                 verify(exactly = 0) { mucClient.setPresenceExtension(any()) }
+                verify(exactly = 0) { anyConstructed<MucClientManager>().setPresenceExtension(any()) }
+            }
+            should("set shutting_down when the stats whitelist does not have it") {
+                withNewConfig(
+                    """
+                    videobridge.apis.xmpp-client.stats-filter.enabled = true
+                    videobridge.apis.xmpp-client.stats-filter.whitelist = [ "stress_level" ]
+                    """.trimIndent()
+                ) {
+                    val ext = slot<ExtensionElement>()
+                    xmppConnection.removeMucClient(JsonNodeFactory.instance.objectNode().put("id", "shard1"))
+                    verify { mucClient.setPresenceExtension(capture(ext)) }
+                    val stats = ext.captured as ColibriStatsExtension
+                    stats.getValueAsString("shutting_down") shouldBe "true"
+                    stats.getValue("stress_level") shouldNotBe null
+                    stats.getValue("endpoints") shouldBe null
+                }
+            }
+            should("not advertise anything when a client is added again with the same config") {
+                every { mucClient.config } returns MucClientConfiguration("shard1").apply {
+                    hostname = "host"
+                    domain = "example.com"
+                    username = "jvb"
+                }
+                every { anyConstructed<MucClientManager>().addMucClient(any()) } returns true
+                val sameConfig = JsonNodeFactory.instance.objectNode().apply {
+                    put("id", "shard1")
+                    put("hostname", "host")
+                    put("domain", "example.com")
+                    put("username", "jvb")
+                    put("password", "pw")
+                    put("muc_jids", "jvbbrewery@internal.example.com")
+                    put("muc_nickname", "jvb1")
+                }
+                xmppConnection.addMucClient(sameConfig) shouldBe true
+
+                verify(exactly = 0) { mucClient.setPresenceExtension(any()) }
+                verify(exactly = 0) { anyConstructed<MucClientManager>().setPresenceExtension(any()) }
+                verify(exactly = 0) { anyConstructed<MucClientManager>().removeMucClient(any()) }
             }
             should("advertise shutting_down before it replaces a client with a changed config") {
                 every { mucClient.config } returns MucClientConfiguration("shard1").apply {
@@ -111,6 +157,11 @@ class XmppConnectionTest : ShouldSpec() {
                     anyConstructed<MucClientManager>().stop()
                 }
                 (ext.captured as ColibriStatsExtension).getValueAsString("shutting_down") shouldBe "true"
+            }
+            should("leave the MUCs even if setting the presence throws") {
+                every { anyConstructed<MucClientManager>().setPresenceExtension(any()) } throws RuntimeException("test")
+                xmppConnection.stop()
+                verify(exactly = 1) { anyConstructed<MucClientManager>().stop() }
             }
         }
     }

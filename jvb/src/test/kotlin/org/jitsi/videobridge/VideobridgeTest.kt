@@ -48,6 +48,8 @@ class VideobridgeTest : ShouldSpec() {
         TaskPools.resetScheduledPool()
         // we need this to test shutdown behavior since metrics are preserved across tests
         VideobridgeMetrics.currentLocalEndpoints.set(0)
+        VideobridgeMetrics.gracefulShutdown.set(false)
+        VideobridgeMetrics.shuttingDown.set(false)
     }
 
     init {
@@ -64,7 +66,7 @@ class VideobridgeTest : ShouldSpec() {
                     repeat(15) { videobridge.localEndpointCreated(false) }
                     context("starting a graceful shutdown") {
                         videobridge.shutdown(true)
-                        should("not run the listener on the thread that changes the state") {
+                        should("not call the listener inline") {
                             states shouldBe emptyList()
                         }
                         should("notify the listener after the state changes to GRACEFUL_SHUTDOWN") {

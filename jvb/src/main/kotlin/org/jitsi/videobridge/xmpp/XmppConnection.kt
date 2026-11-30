@@ -88,6 +88,7 @@ class XmppConnection : IQListener {
     fun stop() {
         if (running.compareAndSet(true, false)) {
             // We are about to leave all MUCs. Tell jicofo that this bridge goes away cleanly.
+            logger.info("Advertising shutting_down in all MUCs before leaving them.")
             try {
                 mucClientManager.setPresenceExtension(shuttingDownStatsExtension())
             } catch (e: Exception) {
@@ -218,6 +219,7 @@ class XmppConnection : IQListener {
      */
     private fun removeMucClient(id: String): Boolean {
         mucClientManager.getMucClient(id)?.let { mucClient ->
+            logger.info("Advertising shutting_down in the MUCs of muc client $id before removing it.")
             try {
                 mucClient.setPresenceExtension(shuttingDownStatsExtension())
             } catch (e: Exception) {

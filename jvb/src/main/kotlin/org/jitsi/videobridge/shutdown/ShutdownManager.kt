@@ -49,9 +49,9 @@ class ShutdownManager(
 
     /**
      * Called after [state] changes. Used to advertise the new state in presence right away, instead of waiting for
-     * the next periodic presence update. It runs on [TaskPools.SCHEDULED_POOL], never on the thread that changes the
-     * state: that thread can hold the lock of the conferences (when a conference expires), and the listener takes
-     * other locks.
+     * the next periodic presence update. It is never called inline from the state change: it runs as a separate task
+     * on [TaskPools.SCHEDULED_POOL]. The code that changes the state can hold the lock of the conferences (when a
+     * conference expires), and the listener takes other locks.
      */
     @Volatile
     var stateChangeListener: Runnable? = null
