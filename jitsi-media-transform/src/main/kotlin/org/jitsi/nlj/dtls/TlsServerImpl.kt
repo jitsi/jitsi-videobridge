@@ -179,6 +179,12 @@ class TlsServerImpl(
         }
     }
 
+    /**
+     * Reject a (D)TLS 1.2 peer that does not negotiate the extended master secret (RFC 7627). BouncyCastle does not
+     * export keying material for such a connection, so the SRTP keys could not be derived.
+     */
+    override fun requiresExtendedMasterSecret(): Boolean = true
+
     override fun getHandshakeTimeoutMillis(): Int = DtlsConfig.config.handshakeTimeout.toMillis().toInt()
 
     override fun notifyHandshakeComplete() {
@@ -203,25 +209,11 @@ class TlsServerImpl(
         }
         val srtpProfileInformation =
             SrtpUtil.getSrtpProfileInformationFromSrtpProtectionProfile(chosenSrtpProtectionProfile)
-        // (D)TLS 1.3 always uses the exporter master secret; the fallback below only applies to (D)TLS 1.2
-        // sessions negotiated without extended_master_secret.
-        if (!TlsUtils.isTLSv13(context) && !context.securityParameters.isExtendedMasterSecret) {
-            val masterSecret = context.session?.exportSessionParameters()?.masterSecret
-                ?: throw TlsFatalAlert(AlertDescription.internal_error, "No master secret to derive the SRTP keys")
-            srtpKeyingMaterial = DtlsUtils.exportKeyingMaterial(
-                context,
-                ExporterLabel.dtls_srtp,
-                null,
-                2 * (srtpProfileInformation.cipherKeyLength + srtpProfileInformation.cipherSaltLength),
-                masterSecret
-            )
-        } else {
-            srtpKeyingMaterial = context.exportKeyingMaterial(
-                ExporterLabel.dtls_srtp,
-                null,
-                2 * (srtpProfileInformation.cipherKeyLength + srtpProfileInformation.cipherSaltLength)
-            )
-        }
+        srtpKeyingMaterial = context.exportKeyingMaterial(
+            ExporterLabel.dtls_srtp,
+            null,
+            2 * (srtpProfileInformation.cipherKeyLength + srtpProfileInformation.cipherSaltLength)
+        )
     }
 
     override fun notifyClientCertificate(clientCertificate: Certificate?) {
