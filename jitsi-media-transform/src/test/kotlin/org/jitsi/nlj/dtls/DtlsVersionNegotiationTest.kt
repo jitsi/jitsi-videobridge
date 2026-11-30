@@ -88,13 +88,15 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
         val protocolVersion: ProtocolVersion?,
         val group: Int?,
         val srtpProtectionProfile: Int,
-        val srtpKeyingMaterial: ByteArray
+        val srtpKeyingMaterial: ByteArray,
+        /** Whether the extended master secret was negotiated. Only set for the BouncyCastle peer. */
+        val extendedMasterSecret: Boolean? = null
     )
 
     /**
      * Runs a handshake between a [DtlsStack] in the server role and a BouncyCastle peer supporting [peerVersions].
-     * Both use unsigned certificates if [unsigned]. The peer does not use the extended master secret extension
-     * (RFC 7627) unless [peerExtendedMasterSecret].
+     * Both use unsigned certificates if [unsigned]. The peer uses the extended master secret extension (RFC 7627)
+     * if [peerExtendedMasterSecret].
      */
     private fun stackAsServer(
         peerVersions: Array<ProtocolVersion>,
@@ -140,8 +142,8 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
 
     /**
      * Runs a handshake between a [DtlsStack] in the client role and a BouncyCastle peer supporting [peerVersions].
-     * Both use unsigned certificates if [unsigned]. The peer does not use the extended master secret extension
-     * (RFC 7627) unless [peerExtendedMasterSecret].
+     * Both use unsigned certificates if [unsigned]. The peer uses the extended master secret extension (RFC 7627)
+     * if [peerExtendedMasterSecret].
      */
     private fun stackAsClient(
         peerVersions: Array<ProtocolVersion>,
@@ -222,7 +224,8 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
     private fun assertNegotiated(
         results: Pair<HandshakeResult, HandshakeResult>,
         version: ProtocolVersion,
-        group: Int?
+        group: Int?,
+        extendedMasterSecret: Boolean = true
     ) {
         val (stackResult, peerResult) = results
         stackResult.protocolVersion shouldBe version
@@ -231,6 +234,8 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
         peerResult.group shouldBe group
         stackResult.srtpProtectionProfile shouldBe peerResult.srtpProtectionProfile
         stackResult.srtpKeyingMaterial.contentEquals(peerResult.srtpKeyingMaterial) shouldBe true
+        // The extension is negotiated, so the peer's view is also the stack's.
+        peerResult.extendedMasterSecret shouldBe extendedMasterSecret
     }
 
     init {
@@ -256,7 +261,8 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
                 assertNegotiated(
                     stackAsServer(dtls12Only, peerExtendedMasterSecret = false),
                     ProtocolVersion.DTLSv12,
-                    null
+                    null,
+                    extendedMasterSecret = false
                 )
             }
         }
@@ -265,7 +271,8 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
                 assertNegotiated(
                     stackAsClient(dtls12Only, peerExtendedMasterSecret = false),
                     ProtocolVersion.DTLSv12,
-                    null
+                    null,
+                    extendedMasterSecret = false
                 )
             }
         }
@@ -409,7 +416,8 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
                 sp.negotiatedVersion,
                 sp.negotiatedGroup.takeIf { it >= 0 },
                 profile,
-                keyingMaterial
+                keyingMaterial,
+                sp.isExtendedMasterSecret
             )
         }
 

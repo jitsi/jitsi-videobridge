@@ -204,6 +204,7 @@ class TlsClientImpl(
         // (D)TLS 1.3 always uses the exporter master secret; the fallback below only applies to (D)TLS 1.2
         // sessions negotiated without extended_master_secret, for which BouncyCastle refuses to export.
         if (!TlsUtils.isTLSv13(context) && !context.securityParameters.isExtendedMasterSecret) {
+            logger.info("The server did not negotiate extended_master_secret, exporting from the master secret.")
             val masterSecret = context.securityParameters.masterSecret
                 ?: throw TlsFatalAlert(AlertDescription.internal_error, "No master secret to derive the SRTP keys")
             srtpKeyingMaterial = DtlsUtils.exportKeyingMaterial(
