@@ -91,21 +91,21 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
         val protocolVersion: ProtocolVersion?,
         val group: Int?,
         val srtpProtectionProfile: Int,
-        val srtpKeyingMaterial: ByteArray,
-        /** Whether the extended master secret was negotiated. Only set for the BouncyCastle peer. */
-        val extendedMasterSecret: Boolean? = null
+        val srtpKeyingMaterial: ByteArray
     )
 
     /**
      * Runs a handshake between a [DtlsStack] in the server role and a BouncyCastle peer supporting [peerVersions].
-     * Both use unsigned certificates if [unsigned].
+     * Both use unsigned certificates if [unsigned]. The peer sends the extended master secret extension (RFC 7627)
+     * if [peerExtendedMasterSecret].
      */
     private fun stackAsServer(
         peerVersions: Array<ProtocolVersion>,
-        unsigned: Boolean = false
+        unsigned: Boolean = false,
+        peerExtendedMasterSecret: Boolean = true
     ): Pair<HandshakeResult, HandshakeResult> {
         val stack = DtlsStack(logger, DtlsUtils.generateCertificateInfo(unsigned)).apply { actAsServer() }
-        val peer = BcPeer(stack, peerVersions, unsigned)
+        val peer = BcPeer(stack, peerVersions, unsigned, peerExtendedMasterSecret)
 
         val stackResult = CompletableFuture<HandshakeResult>()
         stack.eventHandler = object : DtlsStack.EventHandler {
@@ -246,8 +246,6 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
         peerResult.group shouldBe group
         stackResult.srtpProtectionProfile shouldBe peerResult.srtpProtectionProfile
         stackResult.srtpKeyingMaterial.contentEquals(peerResult.srtpKeyingMaterial) shouldBe true
-        // The extension is negotiated, so the peer's view is also the stack's.
-        peerResult.extendedMasterSecret shouldBe true
     }
 
     init {
@@ -266,6 +264,16 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
         context("A DTLS client with a server that only supports DTLS 1.2") {
             should("negotiate DTLS 1.2 and agree on the SRTP keying material") {
                 assertNegotiated(stackAsClient(dtls12Only), ProtocolVersion.DTLSv12, null)
+            }
+        }
+        context("A DTLS 1.3 client that doesn't send the extended master secret extension") {
+            // The extension only applies up to DTLS 1.2, so requiring it must not reject this client.
+            should("negotiate DTLS 1.3 with a server") {
+                assertNegotiated(
+                    stackAsServer(dtls13, peerExtendedMasterSecret = false),
+                    ProtocolVersion.DTLSv13,
+                    NamedGroup.x25519
+                )
             }
         }
         context("A DTLS 1.2 peer that doesn't use the extended master secret") {
@@ -422,8 +430,7 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
                 sp.negotiatedVersion,
                 sp.negotiatedGroup.takeIf { it >= 0 },
                 profile,
-                keyingMaterial,
-                sp.isExtendedMasterSecret
+                keyingMaterial
             )
         }
 

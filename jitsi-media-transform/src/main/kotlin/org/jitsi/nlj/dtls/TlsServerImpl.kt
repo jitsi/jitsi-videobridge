@@ -180,8 +180,9 @@ class TlsServerImpl(
     }
 
     /**
-     * Reject a (D)TLS 1.2 peer that does not negotiate the extended master secret (RFC 7627). BouncyCastle does not
-     * export keying material for such a connection, so the SRTP keys could not be derived.
+     * Reject a (D)TLS 1.2 client that does not negotiate the extended master secret (RFC 7627). RFC 7627 section 5.4
+     * does not allow keying material to be exported from such a connection, and BouncyCastle enforces that, so the
+     * SRTP keys cannot be exported.
      */
     override fun requiresExtendedMasterSecret(): Boolean = true
 
