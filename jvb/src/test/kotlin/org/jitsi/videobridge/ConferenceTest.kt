@@ -23,6 +23,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.mockk.every
 import io.mockk.mockk
 import org.jitsi.ConfigTest
 import org.jitsi.nlj.DebugStateMode
@@ -232,6 +233,62 @@ class ConferenceTest : ConfigTest() {
                     }
                 } finally {
                     expire()
+                }
+            }
+        }
+        context("Last N endpoint order") {
+            should("drop an expired local endpoint") {
+                with(Conference(videobridge, "id", name, null, false)) {
+                    try {
+                        val leaving = createLocalEndpoint("leaving", true, false, false, false, false, false, false)
+                        val remaining = createLocalEndpoint("remaining", true, false, false, false, false, false, false)
+                        speechActivity.orderedEndpoints.toSet() shouldBe setOf(leaving, remaining)
+
+                        leaving.expire()
+
+                        endpointCount shouldBe 1
+                        speechActivity.orderedEndpoints shouldBe listOf(remaining)
+                    } finally {
+                        expire()
+                    }
+                }
+            }
+            should("drop an expired relayed endpoint") {
+                with(Conference(videobridge, "id", name, null, false)) {
+                    try {
+                        val remaining = createLocalEndpoint("remaining", true, false, false, false, false, false, false)
+                        val relay = createRelay("relay-id", "mesh-id", true, true)
+                        val remote = relay.addRemoteEndpoint("remote", null, emptyList(), emptyList())!!
+                        addEndpoints(setOf(remote))
+                        speechActivity.orderedEndpoints.toSet() shouldBe setOf(remaining, remote)
+
+                        relay.removeRemoteEndpoint(remote.id)
+
+                        endpointCount shouldBe 1
+                        speechActivity.orderedEndpoints shouldBe listOf(remaining)
+                    } finally {
+                        expire()
+                    }
+                }
+            }
+            should("clear the order once during conference expiry") {
+                val bridge = mockk<Videobridge>(relaxed = true)
+                with(Conference(bridge, "id", name, null, false)) {
+                    try {
+                        createLocalEndpoint("first", true, false, false, false, false, false, false)
+                        createLocalEndpoint("second", true, false, false, false, false, false, false)
+                        val orderSizes = mutableListOf<Int>()
+                        every { bridge.localEndpointExpired(false) } answers {
+                            orderSizes.add(speechActivity.orderedEndpoints.size)
+                        }
+
+                        expire()
+
+                        orderSizes shouldBe listOf(2, 2)
+                        speechActivity.orderedEndpoints shouldBe emptyList()
+                    } finally {
+                        expire()
+                    }
                 }
             }
         }

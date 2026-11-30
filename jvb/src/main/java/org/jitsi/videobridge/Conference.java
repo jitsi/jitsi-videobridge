@@ -1236,7 +1236,11 @@ public class Conference
         ssrcsRemoved(ssrcs);
         audioSubscriptionManager.removeEndpoint(endpoint.getId());
         audioSubscriptionManager.removeSources(new HashSet<>(endpoint.getAudioSources()));
-        endpointsChanged(removedEndpoint.getVisitor());
+        // Conference expiry clears speech activity after all endpoints have expired.
+        if (!isExpired())
+        {
+            endpointsChanged(!removedEndpoint.getVisitor());
+        }
     }
 
     /**
