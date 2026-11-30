@@ -193,22 +193,31 @@ class SrtpUtil {
 
             srtpPolicy.isCryptexEnabled = cryptex
 
-            val clientSrtpContextFactory = SrtpContextFactory(
-                tlsRole == TlsRole.CLIENT,
-                clientWriteSrtpMasterKey,
-                clientWriterSrtpMasterSalt,
-                srtpPolicy,
-                srtcpPolicy,
-                parentLogger
-            )
-            val serverSrtpContextFactory = SrtpContextFactory(
-                tlsRole == TlsRole.SERVER,
-                serverWriteSrtpMasterKey,
-                serverWriterSrtpMasterSalt,
-                srtpPolicy,
-                srtcpPolicy,
-                parentLogger
-            )
+            val clientSrtpContextFactory: SrtpContextFactory
+            val serverSrtpContextFactory: SrtpContextFactory
+            try {
+                clientSrtpContextFactory = SrtpContextFactory(
+                    tlsRole == TlsRole.CLIENT,
+                    clientWriteSrtpMasterKey,
+                    clientWriterSrtpMasterSalt,
+                    srtpPolicy,
+                    srtcpPolicy,
+                    parentLogger
+                )
+                serverSrtpContextFactory = SrtpContextFactory(
+                    tlsRole == TlsRole.SERVER,
+                    serverWriteSrtpMasterKey,
+                    serverWriterSrtpMasterSalt,
+                    srtpPolicy,
+                    srtcpPolicy,
+                    parentLogger
+                )
+            } finally {
+                // The context factories keep their own copies of the keys and salts (and overwrite them when they
+                // are closed), so overwrite the temporary arrays here.
+                keyingMaterialValues.forEach { it.fill(0) }
+            }
+
             val forwardSrtpContextFactory: SrtpContextFactory
             val reverseSrtpContextFactory: SrtpContextFactory
 

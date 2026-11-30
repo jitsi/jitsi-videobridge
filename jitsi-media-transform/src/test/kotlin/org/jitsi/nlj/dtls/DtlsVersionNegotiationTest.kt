@@ -16,6 +16,7 @@
 
 package org.jitsi.nlj.dtls
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.throwables.shouldThrowAny
 import io.kotest.core.spec.IsolationMode
 import io.kotest.core.spec.style.ShouldSpec
@@ -88,7 +89,9 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
         val protocolVersion: ProtocolVersion?,
         val group: Int?,
         val srtpProtectionProfile: Int,
-        val srtpKeyingMaterial: ByteArray
+        val srtpKeyingMaterial: ByteArray,
+        /** The array a [DtlsStack] passed to its handler, which it overwrites when the handler returns. */
+        val handlerKeyingMaterial: ByteArray? = null
     )
 
     /**
@@ -115,6 +118,7 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
                         stack.negotiatedProtocolVersion,
                         stack.negotiatedGroup,
                         chosenSrtpProtectionProfile,
+                        keyingMaterial.clone(),
                         keyingMaterial
                     )
                 )
@@ -160,6 +164,7 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
                         stack.negotiatedProtocolVersion,
                         stack.negotiatedGroup,
                         chosenSrtpProtectionProfile,
+                        keyingMaterial.clone(),
                         keyingMaterial
                     )
                 )
@@ -215,6 +220,43 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
         completed.get() shouldBe false
     }
 
+    /**
+     * Runs a handshake between a [DtlsStack] in the server role, whose handshake-complete handler throws, and a
+     * BouncyCastle peer. Asserts that the keying material passed to the handler is overwritten anyway.
+     */
+    private fun assertOverwrittenWhenHandlerThrows(peerVersions: Array<ProtocolVersion>) {
+        val stack = DtlsStack(logger, DtlsUtils.generateCertificateInfo(false)).apply { actAsServer() }
+        val peer = BcPeer(stack, peerVersions)
+
+        var handlerKeyingMaterial: ByteArray? = null
+        var nonZeroInHandler = false
+        stack.eventHandler = object : DtlsStack.EventHandler {
+            override fun handshakeComplete(
+                chosenSrtpProtectionProfile: Int,
+                tlsRole: TlsRole,
+                keyingMaterial: ByteArray
+            ) {
+                handlerKeyingMaterial = keyingMaterial
+                nonZeroInHandler = keyingMaterial.any { it != 0.toByte() }
+                throw IllegalStateException("The handler failed")
+            }
+        }
+
+        val peerThread = thread {
+            try {
+                peer.connect()
+            } catch (t: Throwable) {
+                // The handshake completes on the peer's side; a failure here shows up in the assertions below.
+            }
+        }
+        shouldThrow<IllegalStateException> { stack.start() }
+        peer.close()
+        peerThread.join(10_000)
+
+        nonZeroInHandler shouldBe true
+        handlerKeyingMaterial!!.all { it == 0.toByte() } shouldBe true
+    }
+
     private fun assertNegotiated(
         results: Pair<HandshakeResult, HandshakeResult>,
         version: ProtocolVersion,
@@ -227,6 +269,9 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
         peerResult.group shouldBe group
         stackResult.srtpProtectionProfile shouldBe peerResult.srtpProtectionProfile
         stackResult.srtpKeyingMaterial.contentEquals(peerResult.srtpKeyingMaterial) shouldBe true
+        stackResult.srtpKeyingMaterial.all { it == 0.toByte() } shouldBe false
+        // The stack does not keep the keying material once the handler has returned.
+        stackResult.handlerKeyingMaterial!!.all { it == 0.toByte() } shouldBe true
     }
 
     init {
@@ -271,6 +316,11 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
             }
             should("handshake with DTLS 1.2 as the client") {
                 assertNegotiated(stackAsClient(dtls12Only, unsigned = true), ProtocolVersion.DTLSv12, null)
+            }
+        }
+        context("A handshake-complete handler that throws") {
+            should("still have its keying material overwritten") {
+                assertOverwrittenWhenHandlerThrows(dtls13)
             }
         }
         context("A peer whose certificate doesn't match the signaled fingerprint") {

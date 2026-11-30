@@ -55,7 +55,7 @@ class DtlsServer(
                 handshakeCompleteHandler(
                     tlsServer.chosenSrtpProtectionProfile,
                     TlsRole.SERVER,
-                    tlsServer.srtpKeyingMaterial
+                    checkNotNull(tlsServer.srtpKeyingMaterial) { "No SRTP keying material after the handshake" }
                 )
             }
         } catch (t: Throwable) {
@@ -64,6 +64,9 @@ class DtlsServer(
                 logger.cerror { "Error during DTLS connection: $t" + (t.cause?.let { " (caused by $it)" } ?: "") }
             }
             throw t
+        } finally {
+            // The handler has returned or thrown, or the handshake failed. The material is not needed after this.
+            tlsServer.clearSrtpKeyingMaterial()
         }
     }
 }

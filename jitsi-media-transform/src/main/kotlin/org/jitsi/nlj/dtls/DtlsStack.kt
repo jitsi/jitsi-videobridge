@@ -419,6 +419,10 @@ class DtlsStack(
     }
 
     interface EventHandler {
+        /**
+         * Notify the handler that the handshake completed. [keyingMaterial] is only valid for the duration of the
+         * call: it is overwritten with zeros after the call, so a handler that needs it later must copy it.
+         */
         fun handshakeComplete(chosenSrtpProtectionProfile: Int, tlsRole: TlsRole, keyingMaterial: ByteArray)
     }
 }

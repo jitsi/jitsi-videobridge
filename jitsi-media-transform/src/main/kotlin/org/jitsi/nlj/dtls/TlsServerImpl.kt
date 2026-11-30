@@ -33,7 +33,6 @@ import org.bouncycastle.tls.TlsCredentialedSigner
 import org.bouncycastle.tls.TlsCredentials
 import org.bouncycastle.tls.TlsFatalAlert
 import org.bouncycastle.tls.TlsSRTPUtils
-import org.bouncycastle.tls.TlsSession
 import org.bouncycastle.tls.TlsUtils
 import org.bouncycastle.tls.UseSRTPData
 import org.bouncycastle.tls.crypto.TlsCryptoParameters
@@ -42,11 +41,9 @@ import org.bouncycastle.tls.crypto.impl.bc.BcDefaultTlsCredentialedSigner
 import org.bouncycastle.tls.crypto.impl.bc.BcTlsCrypto
 import org.jitsi.nlj.srtp.SrtpConfig
 import org.jitsi.nlj.srtp.SrtpUtil
-import org.jitsi.rtp.extensions.toHex
 import org.jitsi.utils.logging2.Logger
 import org.jitsi.utils.logging2.cinfo
 import org.jitsi.utils.logging2.createChildLogger
-import java.nio.ByteBuffer
 import java.util.Hashtable
 import java.util.Vector
 
@@ -61,13 +58,21 @@ class TlsServerImpl(
 
     private val logger = createChildLogger(parentLogger)
 
-    private var session: TlsSession? = null
+    /**
+     * The SRTP keying material exported from the handshake. Only set from the time the handshake completes until
+     * [clearSrtpKeyingMaterial] is called.
+     */
+    var srtpKeyingMaterial: ByteArray? = null
+        private set
 
     /**
-     * Only set after a handshake has completed
+     * Overwrites [srtpKeyingMaterial] with zeros (this is the array passed to the handshake-complete handler) and
+     * drops the reference to it.
      */
-    lateinit var srtpKeyingMaterial: ByteArray
-        private set
+    fun clearSrtpKeyingMaterial() {
+        srtpKeyingMaterial?.fill(0)
+        srtpKeyingMaterial = null
+    }
 
     var chosenSrtpProtectionProfile: Int = 0
 
@@ -86,12 +91,6 @@ class TlsServerImpl(
     @Volatile
     var negotiatedGroup: Int? = null
         private set
-
-    override fun getSessionToResume(sessionID: ByteArray?): TlsSession? {
-        return session
-        // TODO: do we need to map multiple sessions (per sessionID?)
-//        return super.getSessionToResume(sessionID)
-    }
 
     override fun getServerExtensions(): Hashtable<*, *> {
         val extensions = super.getServerExtensions()
@@ -189,18 +188,6 @@ class TlsServerImpl(
             "Negotiated DTLS version $negotiatedProtocolVersion" +
                 (negotiatedGroup?.let { ", key exchange group ${NamedGroup.getText(it)}" } ?: "")
         }
-        context.resumableSession?.let { newSession ->
-            val newSessionIdHex = ByteBuffer.wrap(newSession.sessionID).toHex()
-
-            session?.let { existingSession ->
-                if (existingSession.sessionID?.contentEquals(newSession.sessionID) == true) {
-                    logger.cinfo { "Resumed DTLS session $newSessionIdHex" }
-                }
-            } ?: run {
-                logger.cinfo { "Established DTLS session $newSessionIdHex" }
-                this.session = newSession
-            }
-        }
         val srtpProfileInformation =
             SrtpUtil.getSrtpProfileInformationFromSrtpProtectionProfile(chosenSrtpProtectionProfile)
         // (D)TLS 1.3 always uses the exporter master secret; the fallback below only applies to (D)TLS 1.2
@@ -222,6 +209,10 @@ class TlsServerImpl(
                 2 * (srtpProfileInformation.cipherKeyLength + srtpProfileInformation.cipherSaltLength)
             )
         }
+        // BouncyCastle keeps a copy of the master secret in the session, for resumption. We never resume a session,
+        // so destroy that copy now that the SRTP keys are exported. exportSessionParameters() returns a copy that
+        // references the same TlsSecret, so clear() on it destroys the secret of the session.
+        context.session?.exportSessionParameters()?.clear()
     }
 
     override fun notifyClientCertificate(clientCertificate: Certificate?) {
