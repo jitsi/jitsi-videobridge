@@ -172,6 +172,12 @@ class TlsClientImpl(
         return groups
     }
 
+    /**
+     * Reject a (D)TLS 1.2 peer that does not negotiate the extended master secret (RFC 7627). BouncyCastle does not
+     * export keying material for such a connection, so the SRTP keys could not be derived.
+     */
+    override fun requiresExtendedMasterSecret(): Boolean = true
+
     override fun getHandshakeTimeoutMillis(): Int = DtlsConfig.config.handshakeTimeout.toMillis().toInt()
 
     override fun notifyHandshakeComplete() {
