@@ -66,6 +66,14 @@ class TlsServerImpl(
         private set
 
     /**
+     * Whether the master secret that BouncyCastle keeps in the session is still live. Null before the handshake
+     * completes, or if the session has no parameters. Tests use this to check that [notifyHandshakeComplete]
+     * destroys the secret.
+     */
+    internal val sessionMasterSecretAlive: Boolean?
+        get() = context?.session?.exportSessionParameters()?.masterSecret?.isAlive
+
+    /**
      * Overwrites [srtpKeyingMaterial] with zeros (this is the array passed to the handshake-complete handler) and
      * drops the reference to it.
      */

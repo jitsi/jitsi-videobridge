@@ -93,8 +93,17 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
         val srtpProtectionProfile: Int,
         val srtpKeyingMaterial: ByteArray,
         /** The array a [DtlsStack] passed to its handler, which it overwrites when the handler returns. */
-        val handlerKeyingMaterial: ByteArray? = null
+        val handlerKeyingMaterial: ByteArray? = null,
+        /** Whether a [DtlsStack]'s BouncyCastle session still had a live master secret after the handshake. */
+        val sessionMasterSecretAlive: Boolean? = null
     )
+
+    /** See [TlsServerImpl.sessionMasterSecretAlive]. Fails if the stack has no session with a master secret. */
+    private fun DtlsStack.sessionMasterSecretAlive(): Boolean = when (val role = role) {
+        is DtlsServer -> role.sessionMasterSecretAlive
+        is DtlsClient -> role.sessionMasterSecretAlive
+        else -> null
+    } ?: throw IllegalStateException("The stack has no session with a master secret")
 
     /**
      * Runs a handshake between a [DtlsStack] in the server role and a BouncyCastle peer supporting [peerVersions].
@@ -123,7 +132,8 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
                         stack.negotiatedGroup,
                         chosenSrtpProtectionProfile,
                         keyingMaterial.clone(),
-                        keyingMaterial
+                        keyingMaterial,
+                        stack.sessionMasterSecretAlive()
                     )
                 )
             }
@@ -169,7 +179,8 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
                         stack.negotiatedGroup,
                         chosenSrtpProtectionProfile,
                         keyingMaterial.clone(),
-                        keyingMaterial
+                        keyingMaterial,
+                        stack.sessionMasterSecretAlive()
                     )
                 )
             }
@@ -239,11 +250,13 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
     }
 
     /**
-     * Runs a handshake between a [DtlsStack] in the server role, whose handshake-complete handler throws, and a
-     * BouncyCastle peer. Asserts that the keying material passed to the handler is overwritten anyway.
+     * Runs a handshake between a [DtlsStack] (as server if [asServer], else as client), whose handshake-complete
+     * handler throws, and a BouncyCastle peer. Asserts that the keying material passed to the handler is overwritten
+     * anyway.
      */
-    private fun assertOverwrittenWhenHandlerThrows(peerVersions: Array<ProtocolVersion>) {
-        val stack = DtlsStack(logger, DtlsUtils.generateCertificateInfo(false)).apply { actAsServer() }
+    private fun assertOverwrittenWhenHandlerThrows(asServer: Boolean, peerVersions: Array<ProtocolVersion>) {
+        val stack = DtlsStack(logger, DtlsUtils.generateCertificateInfo(false))
+            .apply { if (asServer) actAsServer() else actAsClient() }
         val peer = BcPeer(stack, peerVersions)
 
         var handlerKeyingMaterial: ByteArray? = null
@@ -262,7 +275,7 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
 
         val peerThread = thread {
             try {
-                peer.connect()
+                if (asServer) peer.connect() else peer.accept()
             } catch (t: Throwable) {
                 // The handshake completes on the peer's side; a failure here shows up in the assertions below.
             }
@@ -290,6 +303,8 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
         stackResult.srtpKeyingMaterial.all { it == 0.toByte() } shouldBe false
         // The stack does not keep the keying material once the handler has returned.
         stackResult.handlerKeyingMaterial!!.all { it == 0.toByte() } shouldBe true
+        // The session had a master secret, and it has been destroyed.
+        stackResult.sessionMasterSecretAlive shouldBe false
     }
 
     init {
@@ -367,8 +382,11 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
             }
         }
         context("A handshake-complete handler that throws") {
-            should("still have its keying material overwritten") {
-                assertOverwrittenWhenHandlerThrows(dtls13)
+            should("still have its keying material overwritten as the server") {
+                assertOverwrittenWhenHandlerThrows(asServer = true, peerVersions = dtls13)
+            }
+            should("still have its keying material overwritten as the client") {
+                assertOverwrittenWhenHandlerThrows(asServer = false, peerVersions = dtls13)
             }
         }
         context("A peer whose certificate doesn't match the signaled fingerprint") {

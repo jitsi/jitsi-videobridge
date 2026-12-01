@@ -46,6 +46,10 @@ class DtlsServer(
     override val negotiatedGroup: Int?
         get() = tlsServer.negotiatedGroup
 
+    /** See [TlsServerImpl.sessionMasterSecretAlive]. */
+    internal val sessionMasterSecretAlive: Boolean?
+        get() = tlsServer.sessionMasterSecretAlive
+
     override fun start(): DTLSTransport = accept()
 
     fun accept(): DTLSTransport {
