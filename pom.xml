@@ -23,14 +23,14 @@
     <packaging>pom</packaging>
 
     <properties>
-        <jetty.version>12.0.35</jetty.version>
-        <kotlin.version>2.4.20</kotlin.version>
+        <jetty.version>12.0.41</jetty.version>
+        <kotlin.version>2.4.21</kotlin.version>
         <kotest.version>5.9.1</kotest.version>
         <junit.version>5.14.4</junit.version>
         <junit.platform.version>1.14.4</junit.platform.version>
-        <jitsi.utils.version>1.0-156-gac44824</jitsi.utils.version>
-        <jicoco.version>1.1-185-g39d5766</jicoco.version>
-        <mockk.version>1.14.11</mockk.version>
+        <jitsi.utils.version>1.0-158-g4eebe2e</jitsi.utils.version>
+        <jicoco.version>1.1-190-ge52cce5</jicoco.version>
+        <mockk.version>1.14.12</mockk.version>
         <ktlint.version>1.8.0</ktlint.version>
         <build-helper-maven-plugin.version>3.6.1</build-helper-maven-plugin.version>
         <maven-compiler-plugin.version>3.14.0</maven-compiler-plugin.version>
@@ -42,7 +42,7 @@
         <jackson.version>2.21.9</jackson.version>
         <jacoco.version>0.8.14</jacoco.version>
         <bouncycastle.version>1.87</bouncycastle.version>
-        <jersey.version>3.1.11</jersey.version>
+        <jersey.version>3.1.12</jersey.version>
         <prometheus.version>0.16.0</prometheus.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
@@ -88,6 +88,20 @@
                 <groupId>com.fasterxml.jackson</groupId>
                 <artifactId>jackson-bom</artifactId>
                 <version>${jackson.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.jetty</groupId>
+                <artifactId>jetty-bom</artifactId>
+                <version>${jetty.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.jetty.ee10</groupId>
+                <artifactId>jetty-ee10-bom</artifactId>
+                <version>${jetty.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
@@ -144,7 +158,7 @@
             <dependency>
                 <groupId>${project.groupId}</groupId>
                 <artifactId>ice4j</artifactId>
-                <version>3.2-18-g3984f7f</version>
+                <version>3.2-25-g05f5c66</version>
             </dependency>
             <dependency>
                 <groupId>${project.groupId}</groupId>
