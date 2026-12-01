@@ -32,7 +32,6 @@ import org.bouncycastle.tls.TlsCredentials
 import org.bouncycastle.tls.TlsFatalAlert
 import org.bouncycastle.tls.TlsSRTPUtils
 import org.bouncycastle.tls.TlsServerCertificate
-import org.bouncycastle.tls.TlsSession
 import org.bouncycastle.tls.TlsUtils
 import org.bouncycastle.tls.UseSRTPData
 import org.bouncycastle.tls.crypto.TlsCryptoParameters
@@ -40,12 +39,9 @@ import org.bouncycastle.tls.crypto.impl.bc.BcDefaultTlsCredentialedSigner
 import org.bouncycastle.tls.crypto.impl.bc.BcTlsCrypto
 import org.jitsi.nlj.srtp.SrtpConfig
 import org.jitsi.nlj.srtp.SrtpUtil
-import org.jitsi.rtp.extensions.toHex
 import org.jitsi.utils.logging2.Logger
-import org.jitsi.utils.logging2.cdebug
 import org.jitsi.utils.logging2.cinfo
 import org.jitsi.utils.logging2.createChildLogger
-import java.nio.ByteBuffer
 import java.util.Hashtable
 import java.util.Vector
 
@@ -63,15 +59,31 @@ class TlsClientImpl(
 
     private val logger = createChildLogger(parentLogger)
 
-    private var session: TlsSession? = null
-
     private var clientCredentials: TlsCredentials? = null
 
     /**
-     * Only set after a handshake has completed
+     * The SRTP keying material exported from the handshake. Only set from the time the handshake completes until
+     * [clearSrtpKeyingMaterial] is called.
      */
-    lateinit var srtpKeyingMaterial: ByteArray
+    var srtpKeyingMaterial: ByteArray? = null
         private set
+
+    /**
+     * Whether the master secret that BouncyCastle keeps in the session is still live. Null before the handshake
+     * completes, or if the session has no parameters. Tests use this to check that [notifyHandshakeComplete]
+     * destroys the secret.
+     */
+    internal val sessionMasterSecretAlive: Boolean?
+        get() = context?.session?.exportSessionParameters()?.masterSecret?.isAlive
+
+    /**
+     * Overwrites [srtpKeyingMaterial] with zeros (this is the array passed to the handshake-complete handler) and
+     * drops the reference to it.
+     */
+    fun clearSrtpKeyingMaterial() {
+        srtpKeyingMaterial?.fill(0)
+        srtpKeyingMaterial = null
+    }
 
     var chosenSrtpProtectionProfile: Int = 0
 
@@ -90,8 +102,6 @@ class TlsClientImpl(
     @Volatile
     var negotiatedGroup: Int? = null
         private set
-
-    override fun getSessionToResume(): TlsSession? = session
 
     override fun getAuthentication(): TlsAuthentication {
         return object : TlsAuthentication {
@@ -186,23 +196,6 @@ class TlsClientImpl(
             "Negotiated DTLS version $negotiatedProtocolVersion" +
                 (negotiatedGroup?.let { ", key exchange group ${NamedGroup.getText(it)}" } ?: "")
         }
-        context.resumableSession?.let { newSession ->
-
-            session?.let { existingSession ->
-                if (existingSession.sessionID?.contentEquals(newSession.sessionID) == true) {
-                    logger.cdebug {
-                        val newSessionIdHex = ByteBuffer.wrap(newSession.sessionID).toHex()
-                        "Resumed DTLS session $newSessionIdHex"
-                    }
-                }
-            } ?: run {
-                logger.cdebug {
-                    val newSessionIdHex = ByteBuffer.wrap(newSession.sessionID).toHex()
-                    "Established DTLS session $newSessionIdHex"
-                }
-                this.session = newSession
-            }
-        }
         val srtpProfileInformation =
             SrtpUtil.getSrtpProfileInformationFromSrtpProtectionProfile(chosenSrtpProtectionProfile)
         srtpKeyingMaterial = context.exportKeyingMaterial(
@@ -210,6 +203,10 @@ class TlsClientImpl(
             null,
             2 * (srtpProfileInformation.cipherKeyLength + srtpProfileInformation.cipherSaltLength)
         )
+        // BouncyCastle keeps a copy of the master secret in the session, for resumption. We never resume a session,
+        // so destroy that copy now that the SRTP keys are exported. exportSessionParameters() returns a copy that
+        // references the same TlsSecret, so clear() on it destroys the secret of the session.
+        context.session?.exportSessionParameters()?.clear()
     }
 
     override fun getSupportedVersions(): Array<ProtocolVersion> = DtlsConfig.config.supportedVersions

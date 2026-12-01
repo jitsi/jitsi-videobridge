@@ -308,6 +308,10 @@ class DtlsTransport(parentLogger: Logger, id: String) {
      * A handler for [DtlsTransport] events
      */
     interface EventHandler {
+        /**
+         * See [DtlsStack.EventHandler.handshakeComplete]. The same [keyingMaterial] array is passed through, so it
+         * is only valid for the duration of the call.
+         */
         fun handshakeComplete(chosenSrtpProtectionProfile: Int, tlsRole: TlsRole, keyingMaterial: ByteArray)
     }
 }

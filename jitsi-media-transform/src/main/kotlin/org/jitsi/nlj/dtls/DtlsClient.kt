@@ -46,6 +46,10 @@ class DtlsClient(
     override val negotiatedGroup: Int?
         get() = tlsClient.negotiatedGroup
 
+    /** See [TlsClientImpl.sessionMasterSecretAlive]. */
+    internal val sessionMasterSecretAlive: Boolean?
+        get() = tlsClient.sessionMasterSecretAlive
+
     override fun start(): DTLSTransport = connect()
 
     fun connect(): DTLSTransport {
@@ -55,7 +59,7 @@ class DtlsClient(
                 handshakeCompleteHandler(
                     tlsClient.chosenSrtpProtectionProfile,
                     TlsRole.CLIENT,
-                    tlsClient.srtpKeyingMaterial
+                    checkNotNull(tlsClient.srtpKeyingMaterial) { "No SRTP keying material after the handshake" }
                 )
             }
         } catch (e: Exception) {
@@ -64,6 +68,9 @@ class DtlsClient(
                 logger.cerror { "Error during DTLS connection: $e" + (e.cause?.let { " (caused by $it)" } ?: "") }
             }
             throw e
+        } finally {
+            // The handler has returned or thrown, or the handshake failed. The material is not needed after this.
+            tlsClient.clearSrtpKeyingMaterial()
         }
     }
 }
