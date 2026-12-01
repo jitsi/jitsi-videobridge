@@ -16,11 +16,13 @@
 
 package org.jitsi.nlj.dtls
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.throwables.shouldThrowAny
 import io.kotest.core.spec.IsolationMode
 import io.kotest.core.spec.style.ShouldSpec
 import io.kotest.matchers.shouldBe
 import org.bouncycastle.crypto.util.PrivateKeyFactory
+import org.bouncycastle.tls.AlertDescription
 import org.bouncycastle.tls.Certificate
 import org.bouncycastle.tls.CertificateRequest
 import org.bouncycastle.tls.ClientCertificateType
@@ -39,6 +41,7 @@ import org.bouncycastle.tls.TlsAuthentication
 import org.bouncycastle.tls.TlsContext
 import org.bouncycastle.tls.TlsCredentialedSigner
 import org.bouncycastle.tls.TlsCredentials
+import org.bouncycastle.tls.TlsFatalAlert
 import org.bouncycastle.tls.TlsSRTPUtils
 import org.bouncycastle.tls.TlsServerCertificate
 import org.bouncycastle.tls.TlsUtils
@@ -93,14 +96,16 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
 
     /**
      * Runs a handshake between a [DtlsStack] in the server role and a BouncyCastle peer supporting [peerVersions].
-     * Both use unsigned certificates if [unsigned].
+     * Both use unsigned certificates if [unsigned]. The peer sends the extended master secret extension (RFC 7627)
+     * if [peerExtendedMasterSecret].
      */
     private fun stackAsServer(
         peerVersions: Array<ProtocolVersion>,
-        unsigned: Boolean = false
+        unsigned: Boolean = false,
+        peerExtendedMasterSecret: Boolean = true
     ): Pair<HandshakeResult, HandshakeResult> {
         val stack = DtlsStack(logger, DtlsUtils.generateCertificateInfo(unsigned)).apply { actAsServer() }
-        val peer = BcPeer(stack, peerVersions, unsigned)
+        val peer = BcPeer(stack, peerVersions, unsigned, peerExtendedMasterSecret)
 
         val stackResult = CompletableFuture<HandshakeResult>()
         stack.eventHandler = object : DtlsStack.EventHandler {
@@ -182,13 +187,23 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
     }
 
     /**
-     * Runs a handshake between a [DtlsStack] (as server if [asServer], else as client) which has a wrong fingerprint
-     * for the BouncyCastle peer, and asserts that the stack aborts the handshake without ever completing it.
+     * Runs a handshake between a [DtlsStack] (as server if [asServer], else as client) and a BouncyCastle peer, and
+     * asserts that the stack aborts the handshake without ever completing it. The stack has a wrong fingerprint for
+     * the peer if [wrongFingerprint], and the peer uses the extended master secret extension (RFC 7627) if
+     * [peerExtendedMasterSecret]. If [expectedAlert] is set, the stack must fail with that [AlertDescription].
      */
-    private fun assertRejected(asServer: Boolean, peerVersions: Array<ProtocolVersion>) {
+    private fun assertRejected(
+        asServer: Boolean,
+        peerVersions: Array<ProtocolVersion>,
+        wrongFingerprint: Boolean = true,
+        peerExtendedMasterSecret: Boolean = true,
+        expectedAlert: Short? = null
+    ) {
         val stack = DtlsStack(logger).apply { if (asServer) actAsServer() else actAsClient() }
-        val peer = BcPeer(stack, peerVersions)
-        stack.remoteFingerprints = mapOf("sha-256" to listOf(List(32) { "00" }.joinToString(":")))
+        val peer = BcPeer(stack, peerVersions, extendedMasterSecret = peerExtendedMasterSecret)
+        if (wrongFingerprint) {
+            stack.remoteFingerprints = mapOf("sha-256" to listOf(List(32) { "00" }.joinToString(":")))
+        }
 
         val completed = AtomicBoolean()
         stack.eventHandler = object : DtlsStack.EventHandler {
@@ -208,7 +223,11 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
                 // Expected: the stack aborted the handshake, or the peer was closed below.
             }
         }
-        shouldThrowAny { stack.start() }
+        if (expectedAlert != null) {
+            shouldThrow<TlsFatalAlert> { stack.start() }.alertDescription shouldBe expectedAlert
+        } else {
+            shouldThrowAny { stack.start() }
+        }
         peer.close()
         peerThread.join(10_000)
 
@@ -245,6 +264,36 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
         context("A DTLS client with a server that only supports DTLS 1.2") {
             should("negotiate DTLS 1.2 and agree on the SRTP keying material") {
                 assertNegotiated(stackAsClient(dtls12Only), ProtocolVersion.DTLSv12, null)
+            }
+        }
+        context("A DTLS 1.3 client that doesn't send the extended master secret extension") {
+            // The extension only applies up to DTLS 1.2, so requiring it must not reject this client.
+            should("negotiate DTLS 1.3 with a server") {
+                assertNegotiated(
+                    stackAsServer(dtls13, peerExtendedMasterSecret = false),
+                    ProtocolVersion.DTLSv13,
+                    NamedGroup.x25519
+                )
+            }
+        }
+        context("A DTLS 1.2 peer that doesn't use the extended master secret") {
+            should("be rejected by a server") {
+                assertRejected(
+                    asServer = true,
+                    peerVersions = dtls12Only,
+                    wrongFingerprint = false,
+                    peerExtendedMasterSecret = false,
+                    expectedAlert = AlertDescription.handshake_failure
+                )
+            }
+            should("be rejected by a client") {
+                assertRejected(
+                    asServer = false,
+                    peerVersions = dtls12Only,
+                    wrongFingerprint = false,
+                    peerExtendedMasterSecret = false,
+                    expectedAlert = AlertDescription.handshake_failure
+                )
             }
         }
         context("A DTLS server with a DTLS 1.3 client that doesn't support the post-quantum key exchange") {
@@ -302,7 +351,8 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
     private class BcPeer(
         private val stack: DtlsStack,
         private val versions: Array<ProtocolVersion>,
-        unsigned: Boolean = false
+        unsigned: Boolean = false,
+        private val extendedMasterSecret: Boolean = true
     ) {
         private val certificateInfo = DtlsUtils.generateCertificateInfo(unsigned)
         private val incoming = LinkedBlockingQueue<ByteArray>()
@@ -373,15 +423,14 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
 
         private fun result(context: TlsContext, profile: Int): HandshakeResult {
             val info = SrtpUtil.getSrtpProfileInformationFromSrtpProtectionProfile(profile)
+            val length = 2 * (info.cipherKeyLength + info.cipherSaltLength)
+            val sp = context.securityParameters
+            val keyingMaterial = context.exportKeyingMaterial(ExporterLabel.dtls_srtp, null, length)
             return HandshakeResult(
-                context.securityParameters.negotiatedVersion,
-                context.securityParameters.negotiatedGroup.takeIf { it >= 0 },
+                sp.negotiatedVersion,
+                sp.negotiatedGroup.takeIf { it >= 0 },
                 profile,
-                context.exportKeyingMaterial(
-                    ExporterLabel.dtls_srtp,
-                    null,
-                    2 * (info.cipherKeyLength + info.cipherSaltLength)
-                )
+                keyingMaterial
             )
         }
 
@@ -393,6 +442,7 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
                 // Fail rather than retransmit forever if the stack side aborts the handshake.
                 override fun getHandshakeTimeoutMillis(): Int = 10_000
                 override fun getSupportedVersions(): Array<ProtocolVersion> = versions
+                override fun shouldUseExtendedMasterSecret(): Boolean = extendedMasterSecret
                 override fun getCipherSuites() = DtlsConfig.config.cipherSuites.toIntArray()
                 override fun getClientExtensions(): Hashtable<*, *> {
                     val extensions = super.getClientExtensions() ?: Hashtable<Int, ByteArray>()
@@ -428,6 +478,7 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
                 // Fail rather than retransmit forever if the stack side aborts the handshake.
                 override fun getHandshakeTimeoutMillis(): Int = 10_000
                 override fun getSupportedVersions(): Array<ProtocolVersion> = versions
+                override fun shouldUseExtendedMasterSecret(): Boolean = extendedMasterSecret
                 override fun getCipherSuites() = DtlsConfig.config.cipherSuites.toIntArray()
                 override fun getECDSASignerCredentials(): TlsCredentialedSigner = signerCredentials(context)
                 override fun getCredentials(): TlsCredentials =

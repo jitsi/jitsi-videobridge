@@ -179,6 +179,13 @@ class TlsServerImpl(
         }
     }
 
+    /**
+     * Reject a (D)TLS 1.2 client that does not negotiate the extended master secret (RFC 7627). RFC 7627 section 5.4
+     * does not allow keying material to be exported from such a connection, and BouncyCastle enforces that, so the
+     * SRTP keys cannot be exported.
+     */
+    override fun requiresExtendedMasterSecret(): Boolean = true
+
     override fun getHandshakeTimeoutMillis(): Int = DtlsConfig.config.handshakeTimeout.toMillis().toInt()
 
     override fun notifyHandshakeComplete() {
@@ -203,25 +210,11 @@ class TlsServerImpl(
         }
         val srtpProfileInformation =
             SrtpUtil.getSrtpProfileInformationFromSrtpProtectionProfile(chosenSrtpProtectionProfile)
-        // (D)TLS 1.3 always uses the exporter master secret; the fallback below only applies to (D)TLS 1.2
-        // sessions negotiated without extended_master_secret.
-        if (!TlsUtils.isTLSv13(context) && !context.securityParameters.isExtendedMasterSecret) {
-            val masterSecret = context.session?.exportSessionParameters()?.masterSecret
-                ?: throw TlsFatalAlert(AlertDescription.internal_error, "No master secret to derive the SRTP keys")
-            srtpKeyingMaterial = DtlsUtils.exportKeyingMaterial(
-                context,
-                ExporterLabel.dtls_srtp,
-                null,
-                2 * (srtpProfileInformation.cipherKeyLength + srtpProfileInformation.cipherSaltLength),
-                masterSecret
-            )
-        } else {
-            srtpKeyingMaterial = context.exportKeyingMaterial(
-                ExporterLabel.dtls_srtp,
-                null,
-                2 * (srtpProfileInformation.cipherKeyLength + srtpProfileInformation.cipherSaltLength)
-            )
-        }
+        srtpKeyingMaterial = context.exportKeyingMaterial(
+            ExporterLabel.dtls_srtp,
+            null,
+            2 * (srtpProfileInformation.cipherKeyLength + srtpProfileInformation.cipherSaltLength)
+        )
     }
 
     override fun notifyClientCertificate(clientCertificate: Certificate?) {
