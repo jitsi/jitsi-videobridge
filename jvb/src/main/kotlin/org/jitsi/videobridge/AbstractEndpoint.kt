@@ -119,6 +119,9 @@ abstract class AbstractEndpoint protected constructor(
 
     private val videoTypeCache = mutableMapOf<String, VideoType>()
 
+    /** Whether this endpoint has logged that [videoTypeCache] reached [MAX_CACHED_VIDEO_TYPES]. */
+    private var videoTypeCacheLimitLogged = false
+
     fun hasVideoAvailable(): Boolean {
         for (source in mediaSources) {
             if (source.videoType !== VideoType.NONE) {
@@ -141,6 +144,14 @@ abstract class AbstractEndpoint protected constructor(
                 mediaSourceDesc.videoType = videoType
                 conference.speechActivity.endpointVideoAvailabilityChanged()
             }
+        } else if (videoTypeCache.size >= MAX_CACHED_VIDEO_TYPES && !videoTypeCache.containsKey(sourceName)) {
+            // The source is not signaled (yet) and the cache is full. The cache only bridges the time until the
+            // source is signaled over Colibri, so an endpoint does not need more entries than it can have sources.
+            if (!videoTypeCacheLimitLogged) {
+                videoTypeCacheLimitLogged = true
+                logger.warn("Not caching more than $MAX_CACHED_VIDEO_TYPES video types for sources not signaled.")
+            }
+            return
         }
         videoTypeCache[sourceName] = videoType
     }
@@ -439,6 +450,14 @@ abstract class AbstractEndpoint protected constructor(
 
     interface EventHandler {
         fun sourcesChanged()
+    }
+
+    companion object {
+        /**
+         * The most video types that an endpoint caches for sources that are not signaled. Jicofo signals at most 20
+         * SSRCs for an endpoint by default (`jicofo.conference.max-ssrcs-per-user`).
+         */
+        internal const val MAX_CACHED_VIDEO_TYPES = 20
     }
 }
 
