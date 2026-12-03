@@ -182,6 +182,14 @@ object VideobridgeMetrics {
     )
 
     @JvmField
+    val relaysExpired = metricsContainer.registerCounter(
+        "relays_expired",
+        "Number of relays the bridge expired on its own because ICE failed (see relays_ice_failed) or never " +
+            "connected, or because the relay received nothing for the entity expiration timeout. Jicofo normally " +
+            "expires relays."
+    )
+
+    @JvmField
     val stressLevel = metricsContainer.registerDoubleGauge(
         "stress",
         "Current stress (between 0 and 1)."

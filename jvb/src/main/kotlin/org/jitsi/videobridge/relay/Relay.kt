@@ -180,6 +180,10 @@ class Relay @JvmOverloads constructor(
     /** The time this [Relay] was created, used by [shouldExpire]. */
     val creationTime: Instant = clock.instant()
 
+    /** The last time [iceTransport] delivered a packet (DTLS or SRTP), before any authentication. */
+    @Volatile
+    private var lastPacketReceived: Instant = NEVER
+
     private val sctpHandler = if (sctpConfig.enabled) DcSctpHandler() else null
 
     /** The [DcSctpTransport] instance we'll use to manage the SCTP connection */
@@ -222,7 +226,7 @@ class Relay @JvmOverloads constructor(
      */
     private val webSocketPassword = generateColibriWebSocketPassword()
 
-    private val iceTransport = IceTransport(
+    internal val iceTransport = IceTransport(
         id = id,
         controlling = iceControlling,
         useUniquePort = useUniquePort,
@@ -398,6 +402,7 @@ class Relay @JvmOverloads constructor(
     private fun setupIceTransport() {
         iceTransport.incomingDataHandler = object : IceTransport.IncomingDataHandler {
             override fun dataReceived(buffer: Buffer) {
+                lastPacketReceived = buffer.receivedTime ?: clock.instant()
                 // DTLS data will be handled by the DtlsTransport, but SRTP data can go
                 // straight to the transceiver
                 if (looksLikeDtls(buffer.buffer, buffer.offset, buffer.length)) {
@@ -1107,24 +1112,23 @@ class Relay @JvmOverloads constructor(
     }
 
     /**
-     * The last time the peer bridge was seen alive. In practice this is the last time the peer answered one of this
-     * bridge's ICE consent checks (ice4j refreshes consent on the response, see
-     * [IceTransport.EventHandler.consentUpdated]). RTP and RTCP for relayed endpoints go to the [RelayedEndpoint]s
-     * and never reach [transceiver], so only RTCP from an unknown SSRC counts here besides consent. That is enough:
-     * a connected relay to a live peer keeps consent fresh even when no media flows.
+     * The last time the peer bridge was seen alive: the last packet [iceTransport] delivered (counted before
+     * authentication, as for an [Endpoint]), or the last success response to one of this bridge's ICE consent checks.
+     * Consent alone is not enough; see doc/relay.md.
      */
     val lastIncomingActivity: Instant
-        get() = transceiver.packetIOActivity.lastIncomingActivityInstant
+        get() = maxOf(lastPacketReceived, transceiver.packetIOActivity.lastIncomingActivityInstant)
 
     /**
      * Whether this [Relay] should be expired by the bridge itself, because its peer bridge is gone. Mirrors
      * [Endpoint.shouldExpire]: a relay whose ICE failed is expired, a relay which never connected is expired
-     * [Endpoint.epTimeout] after creation, and a relay whose peer has not answered a consent check for the entity
-     * expiration timeout (see [lastIncomingActivity]) is expired.
+     * [Endpoint.epTimeout] after creation, and a relay with no incoming activity (see [lastIncomingActivity]) for the
+     * entity expiration timeout is expired.
      *
      * Normally jicofo expires relays. This is a backstop for when it does not, for example because it lost its state
-     * in a restart. A relay to a live peer bridge is never expired by this check, since the peer keeps answering the
-     * consent checks; see [Conference.shouldExpire] for how such a relay goes away.
+     * in a restart. With an SCTP data channel between the bridges, a relay to a live peer bridge keeps receiving at
+     * least the SCTP heartbeats, so this check leaves it alone; see [Conference.shouldExpire] for how such a relay
+     * goes away.
      */
     fun shouldExpire(): Boolean {
         if (iceTransport.hasFailed()) {
