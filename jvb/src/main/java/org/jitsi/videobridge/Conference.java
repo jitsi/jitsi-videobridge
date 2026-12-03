@@ -1417,11 +1417,11 @@ public class Conference
      * restarted and lost its state), and it is the only thing that stops a conference from living until the bridge
      * restarts. Local endpoints expire on their own when their client goes away (see
      * {@link Endpoint#shouldExpire()}). {@link RelayedEndpoint}s and {@link Relay}s do not: a relayed endpoint has no
-     * activity of its own to judge, and a relay to a live peer bridge keeps its ICE consent fresh even when nobody is
-     * left on either side. So a conference whose local endpoints are all gone, but which still has relays with
-     * relayed endpoints, has to be expired here, or it (and its relays, their ICE agents, sockets and threads) is
-     * leaked. Expiring the conference expires its relays and relayed endpoints. The same rule covers a conference
-     * with no endpoints at all.
+     * activity of its own to judge, and a relay to a live peer bridge stays active (see {@link Relay#shouldExpire()})
+     * even when nobody is left on either side. So a conference whose local endpoints are all gone, but which still has
+     * relays with relayed endpoints, has to be expired here, or it (and its relays, their ICE agents, sockets and
+     * threads) is leaked. Expiring the conference expires its relays and relayed endpoints. The same rule covers a
+     * conference with no endpoints at all.
      * <p>
      * The conference expires once it has had no local endpoint (synthetic ones aside, see below) for the entity
      * expiration timeout. The period is counted from the time the last local endpoint left, not from creation, so

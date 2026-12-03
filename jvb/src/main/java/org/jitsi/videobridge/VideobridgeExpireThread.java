@@ -21,6 +21,7 @@ import java.util.concurrent.*;
 
 import org.jitsi.utils.concurrent.*;
 import org.jitsi.utils.logging2.*;
+import org.jitsi.videobridge.metrics.*;
 import org.jitsi.videobridge.relay.*;
 
 import static org.jitsi.videobridge.VideobridgeExpireThreadConfig.config;
@@ -164,7 +165,12 @@ public class VideobridgeExpireThread
                     if (relay.shouldExpire())
                     {
                         logger.info("Expiring relay " + relay.getId());
-                        EXPIRE_EXECUTOR.execute(relay::expire);
+                        EXPIRE_EXECUTOR.execute(() -> {
+                            if (relay.expire())
+                            {
+                                VideobridgeMetrics.relaysExpired.inc();
+                            }
+                        });
                     }
                 }
             }

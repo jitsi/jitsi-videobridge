@@ -24,6 +24,7 @@ import io.mockk.verify
 import org.jitsi.ConfigTest
 import org.jitsi.utils.hours
 import org.jitsi.utils.time.FakeClock
+import org.jitsi.videobridge.metrics.VideobridgeMetrics
 import org.jxmpp.jid.impl.JidCreate
 import kotlin.time.Duration.Companion.seconds
 
@@ -51,11 +52,13 @@ class VideobridgeExpireThreadTest : ConfigTest() {
                     alive.transceiver.packetIOActivity.lastIceActivityInstant = clock.instant()
                     // The local endpoint shares the conference's clock, so it needs activity too or it expires.
                     local.transceiver.packetIOActivity.lastIceActivityInstant = clock.instant()
+                    val relaysExpiredBefore = VideobridgeMetrics.relaysExpired.get()
 
                     VideobridgeExpireThread(videobridge).expire(videobridge)
 
                     eventually(5.seconds) {
                         conference.getRelay("dead") shouldBe null
+                        VideobridgeMetrics.relaysExpired.get() shouldBe relaysExpiredBefore + 1
                     }
                     conference.getRelay("alive") shouldBe alive
                     conference.getLocalEndpoint("abcdabcd") shouldBe local
