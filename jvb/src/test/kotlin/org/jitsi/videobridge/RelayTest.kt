@@ -98,6 +98,19 @@ class RelayTest : ConfigTest() {
                     }
                 }
             }
+            should("count a packet without a receive time as received when it is handled") {
+                val clock = FakeClock()
+                val conference = Conference(videobridge, "id", name, null, false, clock)
+                val relay = Relay("relay-id", conference, LoggerImpl("test"), "mesh-id", true, true, clock)
+                try {
+                    clock.elapse(5.mins)
+                    relay.iceTransport.incomingDataHandler!!.dataReceived(rtpPacket(null))
+                    relay.lastIncomingActivity shouldBe clock.instant()
+                } finally {
+                    relay.expire()
+                    conference.expire()
+                }
+            }
             should("get SCTP heartbeats at least twice per inactivity timeout, which keep an idle relay alive") {
                 DcSctpTransport.DEFAULT_SOCKET_OPTIONS.heartbeatInterval shouldBeLessThanOrEqual
                     VideobridgeExpireThreadConfig.config.inactivityTimeout.toMillis() / 2
@@ -125,10 +138,10 @@ class RelayTest : ConfigTest() {
                 val conference = Conference(videobridge, "id", name, null, false, clock)
                 val relay = conference.createRelay("relay-id", "mesh-id", true, true)
                 try {
-                    relay.expire()
+                    relay.expire() shouldBe true
                     conference.getRelay("relay-id") shouldBe null
                     // A second call (colibri, the conference and the expire thread can race) must be a no-op.
-                    relay.expire()
+                    relay.expire() shouldBe false
                 } finally {
                     conference.expire()
                 }
@@ -137,7 +150,7 @@ class RelayTest : ConfigTest() {
     }
 
     /** An RTP packet from an SSRC the relay doesn't know, so the relay drops it. */
-    private fun rtpPacket(receivedTime: Instant): Buffer {
+    private fun rtpPacket(receivedTime: Instant?): Buffer {
         val bytes = BufferPool.getBuffer(1500)
         bytes.fill(0, 0, 12)
         bytes[0] = 0x80.toByte()

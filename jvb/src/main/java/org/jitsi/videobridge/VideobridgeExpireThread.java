@@ -165,8 +165,12 @@ public class VideobridgeExpireThread
                     if (relay.shouldExpire())
                     {
                         logger.info("Expiring relay " + relay.getId());
-                        VideobridgeMetrics.relaysExpired.inc();
-                        EXPIRE_EXECUTOR.execute(relay::expire);
+                        EXPIRE_EXECUTOR.execute(() -> {
+                            if (relay.expire())
+                            {
+                                VideobridgeMetrics.relaysExpired.inc();
+                            }
+                        });
                     }
                 }
             }

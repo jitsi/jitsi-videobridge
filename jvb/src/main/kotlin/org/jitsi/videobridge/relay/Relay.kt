@@ -1156,9 +1156,10 @@ class Relay @JvmOverloads constructor(
         return false
     }
 
-    fun expire() {
+    /** Expires this [Relay]. Returns false if it had already been expired, by this or another caller. */
+    fun expire(): Boolean {
         if (!expired.compareAndSet(false, true)) {
-            return
+            return false
         }
         logger.info("Expiring.")
         synchronized(endpointsLock) {
@@ -1193,6 +1194,7 @@ class Relay @JvmOverloads constructor(
         outgoingSrtpPacketQueue.close()
 
         logger.info("Expired.")
+        return true
     }
 
     companion object {

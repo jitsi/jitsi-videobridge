@@ -56,9 +56,9 @@ class VideobridgeExpireThreadTest : ConfigTest() {
 
                     VideobridgeExpireThread(videobridge).expire(videobridge)
 
-                    VideobridgeMetrics.relaysExpired.get() shouldBe relaysExpiredBefore + 1
                     eventually(5.seconds) {
                         conference.getRelay("dead") shouldBe null
+                        VideobridgeMetrics.relaysExpired.get() shouldBe relaysExpiredBefore + 1
                     }
                     conference.getRelay("alive") shouldBe alive
                     conference.getLocalEndpoint("abcdabcd") shouldBe local
