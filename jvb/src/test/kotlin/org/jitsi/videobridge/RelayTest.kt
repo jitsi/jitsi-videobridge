@@ -111,7 +111,7 @@ class RelayTest : ConfigTest() {
                     conference.expire()
                 }
             }
-            should("get SCTP heartbeats at least twice per inactivity timeout, which keep an idle relay alive") {
+            should("set an SCTP heartbeat interval of at most half the inactivity timeout") {
                 DcSctpTransport.DEFAULT_SOCKET_OPTIONS.heartbeatInterval shouldBeLessThanOrEqual
                     VideobridgeExpireThreadConfig.config.inactivityTimeout.toMillis() / 2
             }

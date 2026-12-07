@@ -226,6 +226,7 @@ class Relay @JvmOverloads constructor(
      */
     private val webSocketPassword = generateColibriWebSocketPassword()
 
+    /** Internal (rather than private) so [RelayTest] can deliver packets without a socket. */
     internal val iceTransport = IceTransport(
         id = id,
         controlling = iceControlling,
@@ -1112,8 +1113,9 @@ class Relay @JvmOverloads constructor(
     }
 
     /**
-     * The last time the peer bridge was seen alive: the last packet [iceTransport] delivered (counted before
-     * authentication, as for an [Endpoint]), or the last success response to one of this bridge's ICE consent checks.
+     * The last time the peer bridge was seen alive: the last packet [iceTransport] delivered, or the last success
+     * response to one of this bridge's ICE consent checks. Packets are counted before authentication, as RTP and RTCP
+     * are for an [Endpoint], and unlike for an [Endpoint] DTLS counts too, because it carries the SCTP data channel.
      * Consent alone is not enough; see doc/relay.md.
      */
     val lastIncomingActivity: Instant

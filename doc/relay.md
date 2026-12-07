@@ -66,14 +66,17 @@ relays, their ICE agents, their sockets and their threads.
    The bridge logs a warning and increments the `conferences_expired_with_relays` metric when it expires a
    conference that still has relays. A non-zero rate of that metric points at a jicofo problem.
 2. The bridge expires a relay whose peer bridge is gone. The signal is incoming activity on the relay: any packet
-   its ICE transport delivers (media, RTCP, or DTLS carrying the SCTP data channel), counted before authentication as
-   for an endpoint, or a success response to one of this bridge's ICE consent checks. When there is none for the
+   its ICE transport delivers (media, RTCP, or DTLS carrying the SCTP data channel), or a success response to one of
+   this bridge's ICE consent checks. Packets are counted before authentication, as RTP and RTCP are for an endpoint.
+   An endpoint does not count DTLS, but a relay does. With no activity for the
    entity expiration timeout, the relay expires. Consent alone is not a reliable signal. After ICE terminates, the
    peer's ice4j answers a consent check from an address outside the pairs it keeps alive with a 403, which a NAT
    between the bridges can cause. The consent of such a relay is not refreshed although the peer is alive. When the
    bridges use an SCTP data channel (`jicofo.octo.sctp-datachannels` and `videobridge.sctp.enabled`, both on by
-   default), an idle relay still receives SCTP heartbeats. With a WebSocket bridge channel instead, a relay that
-   carries no media depends on consent alone. The bridge also expires a relay whose ICE failed, or did not connect
+   default), an idle relay still receives SCTP heartbeats. They are sent every 30 seconds plus the round-trip time
+   (the dcsctp defaults, which the bridge does not change), so `videobridge.entity-expiration.timeout` must stay well
+   above that, or idle relays expire although both bridges are up. With a WebSocket bridge channel instead, a relay
+   that carries no media depends on consent alone. The bridge also expires a relay whose ICE failed, or did not connect
    in 2 minutes. The `relays_expired` metric counts these expirations.
 
 **Known gaps.** Two kinds of conference legitimately have no local endpoints. The bridge does not apply exception 1
