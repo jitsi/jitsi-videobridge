@@ -1022,6 +1022,18 @@ public class Conference
     }
 
     /**
+     * The video type of a source of one of the endpoints in this conference changed.
+     */
+    public void endpointVideoTypeChanged()
+    {
+        speechActivity.updateLastNEndpoints();
+        // The effective constraints depend on the video type, so re-run the allocation even if the LastN order is the
+        // same. For example, the order does not change when the dominant speaker turns on its camera while nobody else
+        // has video.
+        lastNEndpointsChangedAsync();
+    }
+
+    /**
      * Updates {@link #endpointsCache} with the current contents of
      * {@link #endpointsById}.
      */

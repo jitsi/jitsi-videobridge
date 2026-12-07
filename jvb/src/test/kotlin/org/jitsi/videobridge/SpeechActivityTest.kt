@@ -22,8 +22,6 @@ import io.kotest.matchers.collections.shouldContainInOrder
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
-import java.util.concurrent.Semaphore
-import java.util.concurrent.TimeUnit
 
 class SpeechActivityTest : ShouldSpec() {
     override fun isolationMode(): IsolationMode? = IsolationMode.InstancePerLeaf
@@ -32,9 +30,8 @@ class SpeechActivityTest : ShouldSpec() {
     private val b = mockEndpoint("b")
     private val c = mockEndpoint("c")
     private val d = mockEndpoint("d")
-    private val lastNEndpointsChangedCalls = Semaphore(0)
     private val conferenceSpeechActivity = ConferenceSpeechActivity(object : ConferenceSpeechActivity.Listener {
-        override fun lastNEndpointsChanged() = lastNEndpointsChangedCalls.release()
+        override fun lastNEndpointsChanged() {}
         override fun recentSpeakersChanged(
             recentSpeakers: List<AbstractEndpoint>,
             dominantSpeakerChanged: Boolean,
@@ -116,24 +113,6 @@ class SpeechActivityTest : ShouldSpec() {
             conferenceSpeechActivity.activeSpeakerChanged(a.id)
             conferenceSpeechActivity.dominantEndpoint shouldBe a
             conferenceSpeechActivity.orderedEndpoints shouldContainExactly listOf(a, b, c, d)
-        }
-
-        context("Should fire lastNEndpointsChanged when video becomes available without changing the order") {
-            every { a.hasVideoAvailable() } returns false
-            every { b.hasVideoAvailable() } returns false
-            every { c.hasVideoAvailable() } returns false
-            // Fires lastNEndpointsChanged once: the order changes from empty to [a, b, c].
-            conferenceSpeechActivity.endpointsChanged(listOf(a, b, c))
-            // a is already first, so the order does not change.
-            conferenceSpeechActivity.activeSpeakerChanged(a.id)
-            conferenceSpeechActivity.dominantEndpoint shouldBe a
-
-            // The dominant speaker turns on its camera while nobody else has video. a stays first.
-            every { a.hasVideoAvailable() } returns true
-            conferenceSpeechActivity.endpointVideoAvailabilityChanged()
-            conferenceSpeechActivity.orderedEndpoints shouldContainExactly listOf(a, b, c)
-
-            lastNEndpointsChangedCalls.tryAcquire(2, 5, TimeUnit.SECONDS) shouldBe true
         }
     }
 

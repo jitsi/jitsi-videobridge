@@ -139,7 +139,7 @@ abstract class AbstractEndpoint protected constructor(
                     )
                 }
                 mediaSourceDesc.videoType = videoType
-                conference.speechActivity.endpointVideoAvailabilityChanged()
+                conference.endpointVideoTypeChanged()
             }
         }
         videoTypeCache[sourceName] = videoType

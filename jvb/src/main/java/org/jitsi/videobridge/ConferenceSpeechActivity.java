@@ -371,30 +371,6 @@ public class ConferenceSpeechActivity
     }
 
     /**
-     * Notifies this instance that the video type of a source changed. Fires {@link Listener#lastNEndpointsChanged()}
-     * even when the LastN order stays the same, because the bitrate controllers use the video type to compute the
-     * effective constraints of a source. For example, when the dominant speaker turns on its camera while nobody else
-     * has video, the order does not change, but the source must start being allocated.
-     */
-    public void endpointVideoAvailabilityChanged()
-    {
-        synchronized (syncRoot)
-        {
-            updateLastNEndpoints();
-        }
-        TaskPools.IO_POOL.execute(() -> {
-            try
-            {
-                listener.lastNEndpointsChanged();
-            }
-            catch (Throwable e)
-            {
-                logger.warn("Failed to fire event", e);
-            }
-        });
-    }
-
-    /**
      * Gets a JSON representation of the parts of this object's state that
      * are deemed useful for debugging.
      */
