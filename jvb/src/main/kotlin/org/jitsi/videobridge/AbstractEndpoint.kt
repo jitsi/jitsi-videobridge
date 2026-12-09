@@ -22,6 +22,7 @@ import org.jitsi.nlj.MediaSourceDesc
 import org.jitsi.nlj.VideoType
 import org.jitsi.nlj.format.PayloadType
 import org.jitsi.nlj.rtp.RtpExtension
+import org.jitsi.utils.LRUCache
 import org.jitsi.utils.NEVER
 import org.jitsi.utils.event.EventEmitter
 import org.jitsi.utils.event.SyncEventEmitter
@@ -117,53 +118,45 @@ abstract class AbstractEndpoint protected constructor(
 
     protected val eventEmitter: EventEmitter<EventHandler> = SyncEventEmitter()
 
-    private val videoTypeCache = mutableMapOf<String, VideoType>()
+    // A type can arrive before Colibri re-signals the source. Keep the most recently inserted names.
+    private val videoTypeCache = LRUCache<String, VideoType>(MAX_CACHED_VIDEO_TYPES)
 
-    /** Whether this endpoint has logged that [videoTypeCache] reached [MAX_CACHED_VIDEO_TYPES]. */
-    private var videoTypeCacheLimitLogged = false
-
-    fun hasVideoAvailable(): Boolean = synchronized(videoTypeCache) {
-        mediaSources.any { it.videoType !== VideoType.NONE } || videoTypeCache.values.any { it !== VideoType.NONE }
+    fun hasVideoAvailable(): Boolean {
+        for (source in mediaSources) {
+            if (source.videoType !== VideoType.NONE) {
+                return true
+            }
+        }
+        return videoTypeCache.values.any { it !== VideoType.NONE }
     }
 
     fun setVideoType(sourceName: String, videoType: VideoType) {
-        synchronized(videoTypeCache) {
-            val source = findMediaSourceDesc(sourceName)
-            if (source == null && videoTypeCache.size >= MAX_CACHED_VIDEO_TYPES && sourceName !in videoTypeCache) {
-                if (!videoTypeCacheLimitLogged) {
-                    videoTypeCacheLimitLogged = true
-                    logger.warn("Not caching more than $MAX_CACHED_VIDEO_TYPES video types for sources not signaled.")
+        val mediaSourceDesc = findMediaSourceDesc(sourceName)
+        if (mediaSourceDesc != null) {
+            if (mediaSourceDesc.videoType !== videoType) {
+                if (mediaSourceDesc.videoType.isEnabled() && videoType.isEnabled()) {
+                    logger.warn(
+                        "Changing video type from ${mediaSourceDesc.videoType} to $videoType for $sourceName. " +
+                            "This will not trigger re-signaling the mapping."
+                    )
                 }
-                return
+                mediaSourceDesc.videoType = videoType
+                conference.endpointVideoTypeChanged()
             }
-
-            videoTypeCache[sourceName] = videoType
-            if (source == null || source.videoType === videoType) return
-            if (source.videoType.isEnabled() && videoType.isEnabled()) {
-                logger.warn(
-                    "Changing video type from ${source.videoType} to $videoType for $sourceName. " +
-                        "This will not trigger re-signaling the mapping."
-                )
-            }
-            source.videoType = videoType
         }
-        conference.endpointVideoTypeChanged()
+        videoTypeCache[sourceName] = videoType
     }
 
-    /** Replace the signaled sources atomically with respect to video type messages from the data channel. */
-    protected fun setMediaSourcesWithCachedVideoTypes(
-        newSources: Array<MediaSourceDesc>,
-        setSources: (Array<MediaSourceDesc>) -> Boolean
-    ): Boolean = synchronized(videoTypeCache) {
-        val oldSources = mediaSources
-        for (source in newSources) {
-            videoTypeCache[source.sourceName]?.let { source.videoType = it }
+    protected fun applyVideoTypeCache(mediaSourceDescs: Array<MediaSourceDesc>) {
+        // Video types are signaled over JVB data channel while MediaStreamDesc over Colibri. The two channels need
+        // to be synchronized.
+        for (mediaSourceDesc in mediaSourceDescs) {
+            val videoType = videoTypeCache[mediaSourceDesc.sourceName]
+            if (videoType != null) {
+                mediaSourceDesc.videoType = videoType
+                videoTypeCache.remove(mediaSourceDesc.sourceName)
+            }
         }
-        val changed = setSources(newSources)
-        // Consume applied types and forget sources that left. Other names are still waiting for Colibri signaling.
-        newSources.forEach { videoTypeCache.remove(it.sourceName) }
-        oldSources.forEach { videoTypeCache.remove(it.sourceName) }
-        changed
     }
 
     /**
@@ -451,10 +444,7 @@ abstract class AbstractEndpoint protected constructor(
     }
 
     companion object {
-        /**
-         * The most video types that an endpoint caches for sources that are not signaled. Jicofo signals at most 20
-         * SSRCs for an endpoint by default (`jicofo.conference.max-ssrcs-per-user`).
-         */
+        /** Jicofo signals at most 20 SSRCs per endpoint by default (jicofo.conference.max-ssrcs-per-user). */
         internal const val MAX_CACHED_VIDEO_TYPES = 20
     }
 }
