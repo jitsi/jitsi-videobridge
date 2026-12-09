@@ -17,10 +17,14 @@ package org.jitsi.videobridge
 
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.mockk.mockk
 import org.jitsi.ConfigTest
+import org.jitsi.nlj.MediaSourceDesc
 import org.jitsi.nlj.PacketInfo
+import org.jitsi.nlj.RtpEncodingDesc
+import org.jitsi.nlj.VideoType
 import org.jitsi.nlj.rtp.AudioRtpPacket
 import org.jitsi.utils.MediaType
 import org.jitsi.videobridge.relay.AudioSourceDesc
@@ -50,6 +54,82 @@ class EndpointTest : ConfigTest() {
                 }
             }
         }
+        context("Video types of sources that are not signaled") {
+            should("be cached") {
+                withSender { sender ->
+                    sender.setVideoType("sender-v0", VideoType.CAMERA)
+                    sender.hasVideoAvailable() shouldBe true
+                }
+            }
+            should("evict the oldest name and cache the new one at the limit") {
+                withSender { sender ->
+                    repeat(AbstractEndpoint.MAX_CACHED_VIDEO_TYPES) {
+                        sender.setVideoType("sender-x$it", VideoType.DESKTOP)
+                    }
+                    sender.setVideoType("sender-new", VideoType.NONE)
+                    sender.mediaSources = arrayOf(
+                        videoSource("sender-x0", 5000L),
+                        videoSource("sender-x1", 5001L),
+                        videoSource("sender-new", 5002L)
+                    )
+                    sender.mediaSources.map { it.videoType } shouldBe
+                        listOf(VideoType.CAMERA, VideoType.DESKTOP, VideoType.NONE)
+                }
+            }
+            should("still be updated for a cached name when the limit is reached") {
+                withSender { sender ->
+                    repeat(AbstractEndpoint.MAX_CACHED_VIDEO_TYPES) {
+                        sender.setVideoType("sender-x$it", VideoType.NONE)
+                    }
+                    sender.setVideoType("sender-x0", VideoType.CAMERA)
+                    sender.hasVideoAvailable() shouldBe true
+                }
+            }
+        }
+        context("Video types of signaled sources") {
+            should("evict the oldest type when signaled sources fill the cache") {
+                withSender { sender ->
+                    repeat(AbstractEndpoint.MAX_CACHED_VIDEO_TYPES + 1) {
+                        val source = videoSource("sender-s$it", 5000L + it)
+                        sender.mediaSources = arrayOf(source)
+                        sender.setVideoType(source.sourceName, VideoType.NONE)
+                        sender.mediaSources = emptyArray()
+                    }
+                    sender.mediaSources = arrayOf(videoSource("sender-s0", 6000L))
+                    sender.mediaSources.single().videoType shouldBe VideoType.CAMERA
+                    sender.mediaSources = emptyArray()
+                    sender.setVideoType("sender-v0", VideoType.CAMERA)
+                    sender.hasVideoAvailable() shouldBe true
+                }
+            }
+            should("carry the type over when a source changes its primary SSRC") {
+                withSender { sender ->
+                    sender.mediaSources = arrayOf(videoSource("sender-v0", 5000L))
+                    sender.setVideoType("sender-v0", VideoType.DESKTOP)
+                    sender.mediaSources = arrayOf(videoSource("sender-v0", 5001L))
+                    sender.mediaSources.single().videoType shouldBe VideoType.DESKTOP
+                }
+            }
+            should("keep the type when a source is removed and added again") {
+                withSender { sender ->
+                    sender.mediaSources = arrayOf(videoSource("sender-v1", 5000L))
+                    sender.setVideoType("sender-v1", VideoType.DESKTOP)
+                    sender.mediaSources = emptyArray()
+                    sender.mediaSources = arrayOf(videoSource("sender-v1", 5001L))
+                    sender.mediaSources.single().videoType shouldBe VideoType.DESKTOP
+                }
+            }
+            should("preserve a pending video type when another source is removed") {
+                withSender { sender ->
+                    sender.mediaSources = arrayOf(videoSource("sender-v0", 5000L))
+                    sender.setVideoType("sender-v0", VideoType.NONE)
+                    sender.setVideoType("sender-v1", VideoType.DESKTOP)
+                    sender.mediaSources = emptyArray()
+                    sender.mediaSources = arrayOf(videoSource("sender-v1", 5001L))
+                    sender.mediaSources.single().videoType shouldBe VideoType.DESKTOP
+                }
+            }
+        }
     }
 
     /**
@@ -74,6 +154,19 @@ class EndpointTest : ConfigTest() {
             conference.expire()
         }
     }
+
+    /** Creates a conference with one endpoint that has no sources signaled, and calls [block] with it. */
+    private fun withSender(block: (Endpoint) -> Unit) {
+        val conference = Conference(videobridge, "id", name, null, false)
+        try {
+            block(conference.createLocalEndpoint("sender", true, false, false, false, false, false, false))
+        } finally {
+            conference.expire()
+        }
+    }
+
+    private fun videoSource(name: String, ssrc: Long) =
+        MediaSourceDesc(arrayOf(RtpEncodingDesc(ssrc, 0)), "sender", name)
 
     private fun audioPacketInfo(ssrc: Long): PacketInfo {
         val buffer = ByteArray(28)

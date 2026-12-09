@@ -22,6 +22,7 @@ import org.jitsi.nlj.MediaSourceDesc
 import org.jitsi.nlj.VideoType
 import org.jitsi.nlj.format.PayloadType
 import org.jitsi.nlj.rtp.RtpExtension
+import org.jitsi.utils.LRUCache
 import org.jitsi.utils.NEVER
 import org.jitsi.utils.event.EventEmitter
 import org.jitsi.utils.event.SyncEventEmitter
@@ -117,7 +118,8 @@ abstract class AbstractEndpoint protected constructor(
 
     protected val eventEmitter: EventEmitter<EventHandler> = SyncEventEmitter()
 
-    private val videoTypeCache = mutableMapOf<String, VideoType>()
+    // A type can arrive before Colibri re-signals the source. Keep the most recently inserted names.
+    private val videoTypeCache = LRUCache<String, VideoType>(MAX_CACHED_VIDEO_TYPES)
 
     fun hasVideoAvailable(): Boolean {
         for (source in mediaSources) {
@@ -439,6 +441,11 @@ abstract class AbstractEndpoint protected constructor(
 
     interface EventHandler {
         fun sourcesChanged()
+    }
+
+    companion object {
+        /** Jicofo signals at most 20 SSRCs per endpoint by default (jicofo.conference.max-ssrcs-per-user). */
+        internal const val MAX_CACHED_VIDEO_TYPES = 20
     }
 }
 
