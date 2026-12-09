@@ -176,9 +176,8 @@ class RelayedEndpoint(
     override var mediaSources: Array<MediaSourceDesc>
         get() = _mediaSources.getMediaSources()
         set(value) {
-            applyVideoTypeCache(value)
             val oldSsrcs = _mediaSources.getMediaSources().ssrcs()
-            val changed = _mediaSources.setMediaSources(value)
+            val changed = setMediaSourcesWithCachedVideoTypes(value, _mediaSources::setMediaSources)
             val mergedMediaSources = _mediaSources.getMediaSources()
             val signaledMediaSources = value.copy()
             if (changed) {

@@ -480,10 +480,9 @@ class Endpoint @JvmOverloads constructor(
     override var mediaSources: Array<MediaSourceDesc>
         get() = transceiver.getMediaSources()
         set(value) {
-            applyVideoTypeCache(value)
             val oldSources = transceiver.getMediaSources()
             val wasEmpty = oldSources.isEmpty()
-            if (transceiver.setMediaSources(value)) {
+            if (setMediaSourcesWithCachedVideoTypes(value, transceiver::setMediaSources)) {
                 eventEmitter.fireEvent { sourcesChanged() }
                 conference.ssrcsRemoved(oldSources.ssrcs() - transceiver.getMediaSources().ssrcs())
             }

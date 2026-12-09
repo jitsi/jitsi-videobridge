@@ -122,50 +122,48 @@ abstract class AbstractEndpoint protected constructor(
     /** Whether this endpoint has logged that [videoTypeCache] reached [MAX_CACHED_VIDEO_TYPES]. */
     private var videoTypeCacheLimitLogged = false
 
-    fun hasVideoAvailable(): Boolean {
-        for (source in mediaSources) {
-            if (source.videoType !== VideoType.NONE) {
-                return true
-            }
-        }
-        return videoTypeCache.values.any { it !== VideoType.NONE }
+    fun hasVideoAvailable(): Boolean = synchronized(videoTypeCache) {
+        mediaSources.any { it.videoType !== VideoType.NONE } || videoTypeCache.values.any { it !== VideoType.NONE }
     }
 
     fun setVideoType(sourceName: String, videoType: VideoType) {
-        val mediaSourceDesc = findMediaSourceDesc(sourceName)
-        if (mediaSourceDesc != null) {
-            if (mediaSourceDesc.videoType !== videoType) {
-                if (mediaSourceDesc.videoType.isEnabled() && videoType.isEnabled()) {
-                    logger.warn(
-                        "Changing video type from ${mediaSourceDesc.videoType} to $videoType for $sourceName. " +
-                            "This will not trigger re-signaling the mapping."
-                    )
+        synchronized(videoTypeCache) {
+            val source = findMediaSourceDesc(sourceName)
+            if (source == null && videoTypeCache.size >= MAX_CACHED_VIDEO_TYPES && sourceName !in videoTypeCache) {
+                if (!videoTypeCacheLimitLogged) {
+                    videoTypeCacheLimitLogged = true
+                    logger.warn("Not caching more than $MAX_CACHED_VIDEO_TYPES video types for sources not signaled.")
                 }
-                mediaSourceDesc.videoType = videoType
-                conference.endpointVideoTypeChanged()
+                return
             }
-        } else if (videoTypeCache.size >= MAX_CACHED_VIDEO_TYPES && !videoTypeCache.containsKey(sourceName)) {
-            // The source is not signaled (yet) and the cache is full. The cache only bridges the time until the
-            // source is signaled over Colibri, so an endpoint does not need more entries than it can have sources.
-            if (!videoTypeCacheLimitLogged) {
-                videoTypeCacheLimitLogged = true
-                logger.warn("Not caching more than $MAX_CACHED_VIDEO_TYPES video types for sources not signaled.")
+
+            videoTypeCache[sourceName] = videoType
+            if (source == null || source.videoType === videoType) return
+            if (source.videoType.isEnabled() && videoType.isEnabled()) {
+                logger.warn(
+                    "Changing video type from ${source.videoType} to $videoType for $sourceName. " +
+                        "This will not trigger re-signaling the mapping."
+                )
             }
-            return
+            source.videoType = videoType
         }
-        videoTypeCache[sourceName] = videoType
+        conference.endpointVideoTypeChanged()
     }
 
-    protected fun applyVideoTypeCache(mediaSourceDescs: Array<MediaSourceDesc>) {
-        // Video types are signaled over JVB data channel while MediaStreamDesc over Colibri. The two channels need
-        // to be synchronized.
-        for (mediaSourceDesc in mediaSourceDescs) {
-            val videoType = videoTypeCache[mediaSourceDesc.sourceName]
-            if (videoType != null) {
-                mediaSourceDesc.videoType = videoType
-                videoTypeCache.remove(mediaSourceDesc.sourceName)
-            }
+    /** Replace the signaled sources atomically with respect to video type messages from the data channel. */
+    protected fun setMediaSourcesWithCachedVideoTypes(
+        newSources: Array<MediaSourceDesc>,
+        setSources: (Array<MediaSourceDesc>) -> Boolean
+    ): Boolean = synchronized(videoTypeCache) {
+        val oldSources = mediaSources
+        for (source in newSources) {
+            videoTypeCache[source.sourceName]?.let { source.videoType = it }
         }
+        val changed = setSources(newSources)
+        // Consume applied types and forget sources that left. Other names are still waiting for Colibri signaling.
+        newSources.forEach { videoTypeCache.remove(it.sourceName) }
+        oldSources.forEach { videoTypeCache.remove(it.sourceName) }
+        changed
     }
 
     /**

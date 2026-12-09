@@ -21,7 +21,9 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.mockk.mockk
 import org.jitsi.ConfigTest
+import org.jitsi.nlj.MediaSourceDesc
 import org.jitsi.nlj.PacketInfo
+import org.jitsi.nlj.RtpEncodingDesc
 import org.jitsi.nlj.VideoType
 import org.jitsi.nlj.rtp.AudioRtpPacket
 import org.jitsi.utils.MediaType
@@ -78,6 +80,38 @@ class EndpointTest : ConfigTest() {
                 }
             }
         }
+        context("Video types of signaled sources") {
+            should("free cache space when sources are removed") {
+                withSender { sender ->
+                    repeat(AbstractEndpoint.MAX_CACHED_VIDEO_TYPES) {
+                        val source = videoSource("sender-s$it", 5000L + it)
+                        sender.mediaSources = arrayOf(source)
+                        sender.setVideoType(source.sourceName, VideoType.NONE)
+                        sender.mediaSources = emptyArray()
+                    }
+                    sender.setVideoType("sender-v0", VideoType.CAMERA)
+                    sender.hasVideoAvailable() shouldBe true
+                }
+            }
+            should("carry the type over when a source changes its primary SSRC") {
+                withSender { sender ->
+                    sender.mediaSources = arrayOf(videoSource("sender-v0", 5000L))
+                    sender.setVideoType("sender-v0", VideoType.DESKTOP)
+                    sender.mediaSources = arrayOf(videoSource("sender-v0", 5001L))
+                    sender.mediaSources.single().videoType shouldBe VideoType.DESKTOP
+                }
+            }
+            should("preserve a pending video type when another source is removed") {
+                withSender { sender ->
+                    sender.mediaSources = arrayOf(videoSource("sender-v0", 5000L))
+                    sender.setVideoType("sender-v0", VideoType.NONE)
+                    sender.setVideoType("sender-v1", VideoType.DESKTOP)
+                    sender.mediaSources = emptyArray()
+                    sender.mediaSources = arrayOf(videoSource("sender-v1", 5001L))
+                    sender.mediaSources.single().videoType shouldBe VideoType.DESKTOP
+                }
+            }
+        }
     }
 
     /**
@@ -112,6 +146,9 @@ class EndpointTest : ConfigTest() {
             conference.expire()
         }
     }
+
+    private fun videoSource(name: String, ssrc: Long) =
+        MediaSourceDesc(arrayOf(RtpEncodingDesc(ssrc, 0)), "sender", name)
 
     private fun audioPacketInfo(ssrc: Long): PacketInfo {
         val buffer = ByteArray(28)
