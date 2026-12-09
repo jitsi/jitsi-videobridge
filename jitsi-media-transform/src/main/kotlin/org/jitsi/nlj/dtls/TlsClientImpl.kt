@@ -22,10 +22,8 @@ import org.bouncycastle.tls.CertificateRequest
 import org.bouncycastle.tls.DefaultTlsClient
 import org.bouncycastle.tls.ExporterLabel
 import org.bouncycastle.tls.ExtensionType
-import org.bouncycastle.tls.HashAlgorithm
 import org.bouncycastle.tls.NamedGroup
 import org.bouncycastle.tls.ProtocolVersion
-import org.bouncycastle.tls.SignatureAlgorithm
 import org.bouncycastle.tls.SignatureAndHashAlgorithm
 import org.bouncycastle.tls.TlsAuthentication
 import org.bouncycastle.tls.TlsCredentials
@@ -103,24 +101,31 @@ class TlsClientImpl(
     var negotiatedGroup: Int? = null
         private set
 
+    /** The algorithm we sign our part of the handshake with. Only set once the server has requested a certificate. */
+    @Volatile
+    var signatureAlgorithm: SignatureAndHashAlgorithm? = null
+        private set
+
     override fun getAuthentication(): TlsAuthentication {
         return object : TlsAuthentication {
             override fun getClientCredentials(certificateRequest: CertificateRequest): TlsCredentials {
                 // NOTE: can't set clientCredentials when it is declared because 'context' won't be set yet
                 if (clientCredentials == null) {
+                    val algorithm = if (TlsUtils.isSignatureAlgorithmsExtensionAllowed(context.serverVersion)) {
+                        certificateInfo.signatureAlgorithmFor(
+                            TlsUtils.isTLSv13(context),
+                            certificateRequest.supportedSignatureAlgorithms
+                        )
+                    } else {
+                        null
+                    }
+                    signatureAlgorithm = algorithm
                     clientCredentials = BcDefaultTlsCredentialedSigner(
                         TlsCryptoParameters(context),
                         (context.crypto as BcTlsCrypto),
                         PrivateKeyFactory.createKey(certificateInfo.keyPair.private.encoded),
                         certificateInfo.certificateFor(context, certificateRequest.certificateRequestContext),
-                        if (TlsUtils.isSignatureAlgorithmsExtensionAllowed(context.serverVersion)) {
-                            SignatureAndHashAlgorithm(
-                                HashAlgorithm.sha256,
-                                SignatureAlgorithm.ecdsa
-                            )
-                        } else {
-                            null
-                        }
+                        algorithm
                     )
                 }
                 return clientCredentials!!
@@ -194,7 +199,9 @@ class TlsClientImpl(
         negotiatedGroup = context.securityParameters.negotiatedGroup.takeIf { it >= 0 }
         logger.cinfo {
             "Negotiated DTLS version $negotiatedProtocolVersion" +
-                (negotiatedGroup?.let { ", key exchange group ${NamedGroup.getText(it)}" } ?: "")
+                (negotiatedGroup?.let { ", key exchange group ${NamedGroup.getText(it)}" } ?: "") +
+                ", certificate curve ${certificateInfo.curve.curveName}" +
+                (signatureAlgorithm?.let { ", signed with ${it.displayName()}" } ?: "")
         }
         val srtpProfileInformation =
             SrtpUtil.getSrtpProfileInformationFromSrtpProtectionProfile(chosenSrtpProtectionProfile)

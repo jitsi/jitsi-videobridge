@@ -18,6 +18,7 @@ package org.jitsi.nlj.dtls
 
 import org.bouncycastle.tls.DTLSTransport
 import org.bouncycastle.tls.ProtocolVersion
+import org.bouncycastle.tls.SignatureAndHashAlgorithm
 
 interface DtlsRole {
     /**
@@ -41,4 +42,9 @@ interface DtlsRole {
      * not completed or was not a DTLS 1.3 handshake (the group is not recorded for DTLS 1.2).
      */
     val negotiatedGroup: Int?
+
+    /**
+     * The algorithm we sign our part of the handshake with, or null if the handshake has not got that far.
+     */
+    val signatureAlgorithm: SignatureAndHashAlgorithm?
 }

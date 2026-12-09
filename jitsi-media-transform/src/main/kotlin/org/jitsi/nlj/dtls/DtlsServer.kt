@@ -21,6 +21,7 @@ import org.bouncycastle.tls.DTLSServerProtocol
 import org.bouncycastle.tls.DTLSTransport
 import org.bouncycastle.tls.DatagramTransport
 import org.bouncycastle.tls.ProtocolVersion
+import org.bouncycastle.tls.SignatureAndHashAlgorithm
 import org.bouncycastle.tls.TlsTimeoutException
 import org.jitsi.nlj.srtp.TlsRole
 import org.jitsi.utils.logging2.Logger
@@ -45,6 +46,9 @@ class DtlsServer(
 
     override val negotiatedGroup: Int?
         get() = tlsServer.negotiatedGroup
+
+    override val signatureAlgorithm: SignatureAndHashAlgorithm?
+        get() = tlsServer.signatureAlgorithm
 
     /** See [TlsServerImpl.sessionMasterSecretAlive]. */
     internal val sessionMasterSecretAlive: Boolean?
