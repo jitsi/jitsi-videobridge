@@ -92,6 +92,21 @@ class DtlsConfigTest : ShouldSpec() {
                 }
             }
         }
+        context("Certificate curve") {
+            context("By default") {
+                DtlsConfig.config.certificateCurve shouldBe CertificateCurve.SECP256R1
+            }
+            context("secp384r1") {
+                withNewConfig("jmt.dtls.certificate-curve = secp384r1") {
+                    DtlsConfig.config.certificateCurve shouldBe CertificateCurve.SECP384R1
+                }
+            }
+            context("Unsupported") {
+                withNewConfig("jmt.dtls.certificate-curve = secp521r1") {
+                    shouldThrow<ConfigException> { DtlsConfig.config.certificateCurve }
+                }
+            }
+        }
         context("DTLS 1.3 enabled") {
             context("By default") {
                 DtlsConfig.config.dtls13Enabled shouldBe true

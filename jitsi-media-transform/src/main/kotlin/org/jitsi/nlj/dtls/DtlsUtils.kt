@@ -59,12 +59,15 @@ class DtlsUtils {
         }
 
         /**
-         * Generates a new certificate and key pair; the certificate is unsigned (RFC 9925) if [unsigned], which
-         * defaults to the configured value.
+         * Generates a new certificate and key pair; the certificate is unsigned (RFC 9925) if [unsigned], and the
+         * key is on [curve]. Both default to the configured values.
          */
-        fun generateCertificateInfo(unsigned: Boolean = DtlsConfig.config.useAlgUnsigned): CertificateInfo {
+        fun generateCertificateInfo(
+            unsigned: Boolean = DtlsConfig.config.useAlgUnsigned,
+            curve: CertificateCurve = DtlsConfig.config.certificateCurve
+        ): CertificateInfo {
             val cn = generateCN("TODO-APP-NAME", "TODO-APP-VERSION")
-            val keyPair = generateEcKeyPair()
+            val keyPair = generateEcKeyPair(curve)
             val x509certificate = generateCertificate(cn, keyPair, unsigned)
             val localFingerprintHashFunction = DtlsConfig.config.localFingerprintHashFunction
             val localFingerprint = x509certificate.getFingerprint(localFingerprintHashFunction)
@@ -77,7 +80,8 @@ class DtlsUtils {
                 certificate,
                 localFingerprintHashFunction,
                 localFingerprint,
-                System.currentTimeMillis()
+                System.currentTimeMillis(),
+                curve
             )
         }
 
@@ -96,8 +100,10 @@ class DtlsUtils {
 
         /**
          * Generate an x509 certificate valid from 1 day ago until 7 days from now, either self-signed or [unsigned]
-         * (RFC 9925). The signature algorithm is fixed to SHA256withECDSA, the only SignatureAndHashAlgorithm that
-         * [TlsServerImpl] and [TlsClientImpl] offer.
+         * (RFC 9925). The self-signature is SHA256withECDSA whatever the curve of the key. It is independent of the
+         * algorithm the handshake is signed with. A libjitsi-based peer without jitsi/libjitsi#594 looks up the
+         * signaled fingerprint by the hash of this signature, so the hash must stay the one of
+         * `local-fingerprint-hash-function` (SHA-256 by default).
          */
         private fun generateCertificate(subject: X500Name, keyPair: KeyPair, unsigned: Boolean): Certificate {
             val now = System.currentTimeMillis()
@@ -124,7 +130,8 @@ class DtlsUtils {
         }
 
         /**
-         * Generate an eliptic-curve keypair using the secp256r1 named curve:
+         * Generate an elliptic-curve keypair on [curve]. The configured default (`jmt.dtls.certificate-curve`) is
+         * the secp256r1 named curve, which WebRTC requires:
          * "All Implementations MUST implement DTLS 1.2 with the
          * TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 cipher suite and the P-256
          * curve"
@@ -133,9 +140,9 @@ class DtlsUtils {
          *
          * NOTE(brian): I used 'secp256r1' specifically because it's what I saw in wireshark traces from chrome
          */
-        private fun generateEcKeyPair(): KeyPair {
+        private fun generateEcKeyPair(curve: CertificateCurve): KeyPair {
             val keyGen = KeyPairGenerator.getInstance("EC", "BC")
-            val ecCurveSpec = ECNamedCurveTable.getParameterSpec("secp256r1")
+            val ecCurveSpec = ECNamedCurveTable.getParameterSpec(curve.curveName)
 
             keyGen.initialize(ecCurveSpec)
 

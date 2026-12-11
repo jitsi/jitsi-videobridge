@@ -115,6 +115,18 @@ class DtlsConfig private constructor() {
         "jmt.dtls.use-alg-unsigned".from(JitsiConfig.newConfig)
     }
 
+    /**
+     * The elliptic curve of the key of the local certificate.
+     */
+    val certificateCurve: CertificateCurve by config {
+        "jmt.dtls.certificate-curve".from(JitsiConfig.newConfig).convertFrom<String> { name ->
+            CertificateCurve.fromName(name) ?: throw ConfigException.UnableToRetrieve.ConditionNotMet(
+                "Unknown certificate curve $name, not one of " +
+                    CertificateCurve.entries.joinToString { it.curveName }
+            )
+        }
+    }
+
     companion object {
         val config = DtlsConfig()
     }

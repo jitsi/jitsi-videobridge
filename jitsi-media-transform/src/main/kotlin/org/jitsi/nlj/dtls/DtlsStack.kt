@@ -314,6 +314,8 @@ class DtlsStack(
         put("role", (role?.javaClass ?: "null").toString())
         put("negotiated_protocol_version", negotiatedProtocolVersion?.toString() ?: "null")
         put("negotiated_group", negotiatedGroup?.let { NamedGroup.getText(it) } ?: "null")
+        put("certificate_curve", certificateInfo.curve.curveName)
+        put("signature_algorithm", role?.signatureAlgorithm?.displayName() ?: "null")
         put("num_packet_drops_queue_full", numPacketDropsQueueFull)
     }
 

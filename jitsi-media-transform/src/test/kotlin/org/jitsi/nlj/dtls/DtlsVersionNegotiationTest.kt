@@ -32,10 +32,8 @@ import org.bouncycastle.tls.DatagramTransport
 import org.bouncycastle.tls.DefaultTlsClient
 import org.bouncycastle.tls.DefaultTlsServer
 import org.bouncycastle.tls.ExporterLabel
-import org.bouncycastle.tls.HashAlgorithm
 import org.bouncycastle.tls.NamedGroup
 import org.bouncycastle.tls.ProtocolVersion
-import org.bouncycastle.tls.SignatureAlgorithm
 import org.bouncycastle.tls.SignatureAndHashAlgorithm
 import org.bouncycastle.tls.TlsAuthentication
 import org.bouncycastle.tls.TlsContext
@@ -75,7 +73,9 @@ import kotlin.concurrent.thread
  * Also verifies that the stack rejects the peer's certificate when it does not match the signaled fingerprint, in
  * both roles and with both DTLS versions (DTLS 1.3 routes the certificates through different code than DTLS 1.2),
  * and that unsigned (RFC 9925) certificates on both sides, as `use-alg-unsigned` produces, handshake in both roles
- * and with both versions.
+ * and with both versions. The same goes for a certificate with a secp384r1 key, as `certificate-curve` produces,
+ * on either side, including the choice of the signature hash (SHA-384, or SHA-256 for a DTLS 1.2 peer that does not
+ * accept SHA-384).
  *
  * The remote endpoint is a plain BouncyCastle DTLS peer (whose default supported groups do not include the hybrid),
  * standing in for e.g. a browser. It can't be another [DtlsStack], because the DTLS versions and groups are
@@ -108,15 +108,19 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
     /**
      * Runs a handshake between a [DtlsStack] in the server role and a BouncyCastle peer supporting [peerVersions].
      * Both use unsigned certificates if [unsigned]. The peer sends the extended master secret extension (RFC 7627)
-     * if [peerExtendedMasterSecret].
+     * if [peerExtendedMasterSecret]. The key of the stack's certificate is on [curve] and the one of the peer's on
+     * [peerCurve]. The peer only accepts signatures with [peerAccepts], if set.
      */
     private fun stackAsServer(
         peerVersions: Array<ProtocolVersion>,
         unsigned: Boolean = false,
-        peerExtendedMasterSecret: Boolean = true
+        peerExtendedMasterSecret: Boolean = true,
+        curve: CertificateCurve = CertificateCurve.SECP256R1,
+        peerCurve: CertificateCurve = CertificateCurve.SECP256R1,
+        peerAccepts: List<SignatureAndHashAlgorithm>? = null
     ): Pair<HandshakeResult, HandshakeResult> {
-        val stack = DtlsStack(logger, DtlsUtils.generateCertificateInfo(unsigned)).apply { actAsServer() }
-        val peer = BcPeer(stack, peerVersions, unsigned, peerExtendedMasterSecret)
+        val stack = DtlsStack(logger, DtlsUtils.generateCertificateInfo(unsigned, curve)).apply { actAsServer() }
+        val peer = BcPeer(stack, peerVersions, unsigned, peerExtendedMasterSecret, peerCurve, peerAccepts)
 
         val stackResult = CompletableFuture<HandshakeResult>()
         stack.eventHandler = object : DtlsStack.EventHandler {
@@ -156,14 +160,18 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
 
     /**
      * Runs a handshake between a [DtlsStack] in the client role and a BouncyCastle peer supporting [peerVersions].
-     * Both use unsigned certificates if [unsigned].
+     * Both use unsigned certificates if [unsigned]. The key of the stack's certificate is on [curve] and the one of
+     * the peer's on [peerCurve]. The peer only accepts signatures with [peerAccepts], if set.
      */
     private fun stackAsClient(
         peerVersions: Array<ProtocolVersion>,
-        unsigned: Boolean = false
+        unsigned: Boolean = false,
+        curve: CertificateCurve = CertificateCurve.SECP256R1,
+        peerCurve: CertificateCurve = CertificateCurve.SECP256R1,
+        peerAccepts: List<SignatureAndHashAlgorithm>? = null
     ): Pair<HandshakeResult, HandshakeResult> {
-        val stack = DtlsStack(logger, DtlsUtils.generateCertificateInfo(unsigned)).apply { actAsClient() }
-        val peer = BcPeer(stack, peerVersions, unsigned)
+        val stack = DtlsStack(logger, DtlsUtils.generateCertificateInfo(unsigned, curve)).apply { actAsClient() }
+        val peer = BcPeer(stack, peerVersions, unsigned, curve = peerCurve, accepts = peerAccepts)
 
         val stackResult = CompletableFuture<HandshakeResult>()
         stack.eventHandler = object : DtlsStack.EventHandler {
@@ -205,17 +213,21 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
      * Runs a handshake between a [DtlsStack] (as server if [asServer], else as client) and a BouncyCastle peer, and
      * asserts that the stack aborts the handshake without ever completing it. The stack has a wrong fingerprint for
      * the peer if [wrongFingerprint], and the peer uses the extended master secret extension (RFC 7627) if
-     * [peerExtendedMasterSecret]. If [expectedAlert] is set, the stack must fail with that [AlertDescription].
+     * [peerExtendedMasterSecret]. If [expectedAlert] is set, the stack must fail with that [AlertDescription]. The
+     * key of the stack's certificate is on [curve], and the peer only accepts signatures with [peerAccepts], if set.
      */
     private fun assertRejected(
         asServer: Boolean,
         peerVersions: Array<ProtocolVersion>,
         wrongFingerprint: Boolean = true,
         peerExtendedMasterSecret: Boolean = true,
-        expectedAlert: Short? = null
+        expectedAlert: Short? = null,
+        curve: CertificateCurve = CertificateCurve.SECP256R1,
+        peerAccepts: List<SignatureAndHashAlgorithm>? = null
     ) {
-        val stack = DtlsStack(logger).apply { if (asServer) actAsServer() else actAsClient() }
-        val peer = BcPeer(stack, peerVersions, extendedMasterSecret = peerExtendedMasterSecret)
+        val stack = DtlsStack(logger, DtlsUtils.generateCertificateInfo(false, curve))
+            .apply { if (asServer) actAsServer() else actAsClient() }
+        val peer = BcPeer(stack, peerVersions, extendedMasterSecret = peerExtendedMasterSecret, accepts = peerAccepts)
         if (wrongFingerprint) {
             stack.remoteFingerprints = mapOf("sha-256" to listOf(List(32) { "00" }.joinToString(":")))
         }
@@ -381,6 +393,90 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
                 assertNegotiated(stackAsClient(dtls12Only, unsigned = true), ProtocolVersion.DTLSv12, null)
             }
         }
+        context("A certificate with a secp384r1 key") {
+            val p384 = CertificateCurve.SECP384R1
+            val sha256Only = listOf(CertificateCurve.SECP256R1.signatureAlgorithm)
+            val sha384Only = listOf(CertificateCurve.SECP384R1.signatureAlgorithm)
+            // DTLS 1.3 ties the signature scheme to the curve, so the stack must sign with ECDSA/SHA-384.
+            should("handshake with DTLS 1.3 as the server") {
+                assertNegotiated(
+                    stackAsServer(dtls13, curve = p384, peerAccepts = sha384Only),
+                    ProtocolVersion.DTLSv13,
+                    NamedGroup.x25519
+                )
+            }
+            should("handshake with DTLS 1.3 as the client") {
+                assertNegotiated(
+                    stackAsClient(dtls13, curve = p384, peerAccepts = sha384Only),
+                    ProtocolVersion.DTLSv13,
+                    NamedGroup.x25519
+                )
+            }
+            should("handshake with DTLS 1.2 as the server with a peer that only accepts SHA-384") {
+                assertNegotiated(
+                    stackAsServer(dtls12Only, curve = p384, peerAccepts = sha384Only),
+                    ProtocolVersion.DTLSv12,
+                    null
+                )
+            }
+            should("handshake with DTLS 1.2 as the client with a peer that only accepts SHA-384") {
+                assertNegotiated(
+                    stackAsClient(dtls12Only, curve = p384, peerAccepts = sha384Only),
+                    ProtocolVersion.DTLSv12,
+                    null
+                )
+            }
+            // DTLS 1.2 does not tie the hash to the curve, so the stack falls back to the hash the peer accepts.
+            should("handshake with DTLS 1.2 as the server with a peer that only accepts SHA-256") {
+                assertNegotiated(
+                    stackAsServer(dtls12Only, curve = p384, peerAccepts = sha256Only),
+                    ProtocolVersion.DTLSv12,
+                    null
+                )
+            }
+            should("handshake with DTLS 1.2 as the client with a peer that only accepts SHA-256") {
+                assertNegotiated(
+                    stackAsClient(dtls12Only, curve = p384, peerAccepts = sha256Only),
+                    ProtocolVersion.DTLSv12,
+                    null
+                )
+            }
+            // DTLS 1.3 ties the hash to the curve, so there is no algorithm the stack can sign with. It says so
+            // with an alert rather than signing with an algorithm the peer did not list.
+            should("be refused as the server with a DTLS 1.3 peer that only accepts SHA-256") {
+                assertRejected(
+                    asServer = true,
+                    peerVersions = dtls13,
+                    wrongFingerprint = false,
+                    expectedAlert = AlertDescription.handshake_failure,
+                    curve = p384,
+                    peerAccepts = sha256Only
+                )
+            }
+            should("be refused as the client with a DTLS 1.3 peer that only accepts SHA-256") {
+                assertRejected(
+                    asServer = false,
+                    peerVersions = dtls13,
+                    wrongFingerprint = false,
+                    expectedAlert = AlertDescription.handshake_failure,
+                    curve = p384,
+                    peerAccepts = sha256Only
+                )
+            }
+            // The peer signs with ECDSA/SHA-384, which the stack must accept and, as the server, request.
+            should("be accepted from the peer with DTLS 1.3 as the server") {
+                assertNegotiated(stackAsServer(dtls13, peerCurve = p384), ProtocolVersion.DTLSv13, NamedGroup.x25519)
+            }
+            should("be accepted from the peer with DTLS 1.3 as the client") {
+                assertNegotiated(stackAsClient(dtls13, peerCurve = p384), ProtocolVersion.DTLSv13, NamedGroup.x25519)
+            }
+            should("be accepted from the peer with DTLS 1.2 as the server") {
+                assertNegotiated(stackAsServer(dtls12Only, peerCurve = p384), ProtocolVersion.DTLSv12, null)
+            }
+            should("be accepted from the peer with DTLS 1.2 as the client") {
+                assertNegotiated(stackAsClient(dtls12Only, peerCurve = p384), ProtocolVersion.DTLSv12, null)
+            }
+        }
         context("A handshake-complete handler that throws") {
             should("still have its keying material overwritten as the server") {
                 assertOverwrittenWhenHandlerThrows(asServer = true, peerVersions = dtls13)
@@ -408,8 +504,10 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
     /**
      * A plain BouncyCastle DTLS-SRTP peer supporting [versions] (and BouncyCastle's default key exchange groups,
      * which do not include the post-quantum hybrid), wired directly to a [DtlsStack]. It uses its own certificate
-     * (unsigned per RFC 9925 if [unsigned]), and the stack is told the peer's fingerprint (the peer itself verifies
-     * nothing, this is a test).
+     * (unsigned per RFC 9925 if [unsigned], with a key on [curve]) and signs with the algorithm that matches the
+     * curve. The stack is told the peer's fingerprint (the peer itself verifies nothing, this is a test). The peer
+     * accepts only the [accepts] signature algorithms. If [accepts] is null it accepts BouncyCastle's defaults as a
+     * client, and only ECDSA with SHA-256 as a server.
      *
      * The "network" between the two has the configured MTU: datagrams which would not fit in it are counted in
      * [oversizedDatagrams] (the handshake flights, in particular the ones carrying a post-quantum key share, must
@@ -419,9 +517,11 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
         private val stack: DtlsStack,
         private val versions: Array<ProtocolVersion>,
         unsigned: Boolean = false,
-        private val extendedMasterSecret: Boolean = true
+        private val extendedMasterSecret: Boolean = true,
+        curve: CertificateCurve = CertificateCurve.SECP256R1,
+        private val accepts: List<SignatureAndHashAlgorithm>? = null
     ) {
-        private val certificateInfo = DtlsUtils.generateCertificateInfo(unsigned)
+        private val certificateInfo = DtlsUtils.generateCertificateInfo(unsigned, curve)
         private val incoming = LinkedBlockingQueue<ByteArray>()
 
         /** The largest UDP payload that fits in the configured MTU with IPv4 and UDP headers. */
@@ -485,7 +585,7 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
             context.crypto as BcTlsCrypto,
             PrivateKeyFactory.createKey(certificateInfo.keyPair.private.encoded),
             certificateInfo.certificateFor(context, certificateRequestContext),
-            SignatureAndHashAlgorithm(HashAlgorithm.sha256, SignatureAlgorithm.ecdsa)
+            certificateInfo.curve.signatureAlgorithm
         )
 
         private fun result(context: TlsContext, profile: Int): HandshakeResult {
@@ -511,6 +611,8 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
                 override fun getSupportedVersions(): Array<ProtocolVersion> = versions
                 override fun shouldUseExtendedMasterSecret(): Boolean = extendedMasterSecret
                 override fun getCipherSuites() = DtlsConfig.config.cipherSuites.toIntArray()
+                override fun getSupportedSignatureAlgorithms(): Vector<*> =
+                    accepts?.let { Vector(it) } ?: super.getSupportedSignatureAlgorithms()
                 override fun getClientExtensions(): Hashtable<*, *> {
                     val extensions = super.getClientExtensions() ?: Hashtable<Int, ByteArray>()
                     TlsSRTPUtils.addUseSRTPExtension(
@@ -566,8 +668,7 @@ class DtlsVersionNegotiationTest : ShouldSpec() {
                     return extensions
                 }
                 override fun getCertificateRequest(): CertificateRequest {
-                    val sigAlgs = Vector<SignatureAndHashAlgorithm>(1)
-                    sigAlgs.add(SignatureAndHashAlgorithm(HashAlgorithm.sha256, SignatureAlgorithm.ecdsa))
+                    val sigAlgs = Vector(accepts ?: listOf(CertificateCurve.SECP256R1.signatureAlgorithm))
                     return if (TlsUtils.isTLSv13(context)) {
                         CertificateRequest(TlsUtils.EMPTY_BYTES, sigAlgs, null, null)
                     } else {

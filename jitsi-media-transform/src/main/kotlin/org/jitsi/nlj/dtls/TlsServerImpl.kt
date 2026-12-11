@@ -23,10 +23,8 @@ import org.bouncycastle.tls.CertificateRequest
 import org.bouncycastle.tls.ClientCertificateType
 import org.bouncycastle.tls.DefaultTlsServer
 import org.bouncycastle.tls.ExporterLabel
-import org.bouncycastle.tls.HashAlgorithm
 import org.bouncycastle.tls.NamedGroup
 import org.bouncycastle.tls.ProtocolVersion
-import org.bouncycastle.tls.SignatureAlgorithm
 import org.bouncycastle.tls.SignatureAndHashAlgorithm
 import org.bouncycastle.tls.TlsCredentialedDecryptor
 import org.bouncycastle.tls.TlsCredentialedSigner
@@ -100,6 +98,11 @@ class TlsServerImpl(
     var negotiatedGroup: Int? = null
         private set
 
+    /** The algorithm we sign our part of the handshake with. Only set once the handshake has got that far. */
+    @Volatile
+    var signatureAlgorithm: SignatureAndHashAlgorithm? = null
+        private set
+
     override fun getServerExtensions(): Hashtable<*, *> {
         val extensions = super.getServerExtensions()
             ?: Hashtable<Int, ByteArray>()
@@ -167,17 +170,27 @@ class TlsServerImpl(
         super.getCredentials()
     }
 
-    override fun getECDSASignerCredentials(): TlsCredentialedSigner = BcDefaultTlsCredentialedSigner(
-        TlsCryptoParameters(context),
-        (context.crypto as BcTlsCrypto),
-        PrivateKeyFactory.createKey(certificateInfo.keyPair.private.encoded),
-        certificateInfo.certificateFor(context),
-        SignatureAndHashAlgorithm(HashAlgorithm.sha256, SignatureAlgorithm.ecdsa)
-    )
+    override fun getECDSASignerCredentials(): TlsCredentialedSigner {
+        val algorithm = certificateInfo.signatureAlgorithmFor(
+            TlsUtils.isTLSv13(context),
+            context.securityParametersHandshake.clientSigAlgs
+        )
+        signatureAlgorithm = algorithm
+        return BcDefaultTlsCredentialedSigner(
+            TlsCryptoParameters(context),
+            (context.crypto as BcTlsCrypto),
+            PrivateKeyFactory.createKey(certificateInfo.keyPair.private.encoded),
+            certificateInfo.certificateFor(context),
+            algorithm
+        )
+    }
 
+    /**
+     * Accept client signatures with any of the ECDSA algorithms we may sign with ourselves. In (D)TLS 1.3 each one
+     * implies the curve of the client's key; in (D)TLS 1.2 it only constrains the hash. Browsers use secp256r1 keys.
+     */
     override fun getCertificateRequest(): CertificateRequest {
-        val signatureAlgorithms = Vector<SignatureAndHashAlgorithm>(1)
-        signatureAlgorithms.add(SignatureAndHashAlgorithm(HashAlgorithm.sha256, SignatureAlgorithm.ecdsa))
+        val signatureAlgorithms = Vector<SignatureAndHashAlgorithm>(CertificateCurve.signatureAlgorithms)
         return if (TlsUtils.isTLSv13(context)) {
             // RFC 8446 4.3.2: the certificate_request_context is empty during the handshake.
             CertificateRequest(TlsUtils.EMPTY_BYTES, signatureAlgorithms, null, null)
@@ -201,7 +214,9 @@ class TlsServerImpl(
         negotiatedGroup = context.securityParameters.negotiatedGroup.takeIf { it >= 0 }
         logger.cinfo {
             "Negotiated DTLS version $negotiatedProtocolVersion" +
-                (negotiatedGroup?.let { ", key exchange group ${NamedGroup.getText(it)}" } ?: "")
+                (negotiatedGroup?.let { ", key exchange group ${NamedGroup.getText(it)}" } ?: "") +
+                ", certificate curve ${certificateInfo.curve.curveName}" +
+                (signatureAlgorithm?.let { ", signed with ${it.displayName()}" } ?: "")
         }
         val srtpProfileInformation =
             SrtpUtil.getSrtpProfileInformationFromSrtpProtectionProfile(chosenSrtpProtectionProfile)
