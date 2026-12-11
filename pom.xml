@@ -144,7 +144,7 @@
             <dependency>
                 <groupId>${project.groupId}</groupId>
                 <artifactId>ice4j</artifactId>
-                <version>3.2-30-gb32b382</version>
+                <version>3.2-33-g1f5aa35</version>
             </dependency>
             <dependency>
                 <groupId>${project.groupId}</groupId>
