@@ -34,6 +34,7 @@ import java.time.Instant
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import java.util.function.IntSupplier
 import java.util.function.Supplier
 import kotlin.math.abs
 
@@ -44,6 +45,8 @@ internal class BandwidthAllocator<T : MediaSourceContainer>(
      * TODO: Simplify to avoid the weird (and slow) flow involving `endpointsSupplier` and `sortedEndpointIds`.
      */
     private val endpointsSupplier: Supplier<List<T>>,
+    /** The current conference membership, including the receiver and endpoints without video sources. */
+    private val conferenceSize: IntSupplier,
     /**
      * Whether bandwidth allocation should be constrained to the available bandwidth (when `true`), or assume
      * infinite bandwidth (when `false`).
@@ -182,7 +185,7 @@ internal class BandwidthAllocator<T : MediaSourceContainer>(
 
         // Extract and update the effective constraints.
         val oldEffectiveConstraints = effectiveConstraints
-        val newEffectiveConstraints = getEffectiveConstraints(sortedSources, allocationSettings)
+        val newEffectiveConstraints = getEffectiveConstraints(sortedSources, allocationSettings, conferenceSize.asInt)
         effectiveConstraints = newEffectiveConstraints
 
         logger.trace {

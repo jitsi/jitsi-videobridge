@@ -78,6 +78,7 @@ class BitrateControllerPerfTest : StringSpec() {
             override fun allocationChanged(allocation: BandwidthAllocation) { }
         },
         Supplier { endpoints.toList() },
+        { endpoints.size + 1 },
         DiagnosticContext(),
         createLogger(),
         clock,

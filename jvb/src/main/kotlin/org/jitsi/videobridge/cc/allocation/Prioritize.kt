@@ -62,11 +62,10 @@ fun prioritize(
  */
 fun getEffectiveConstraints(
     sources: List<MediaSourceDesc>,
-    allocationSettings: AllocationSettings
+    allocationSettings: AllocationSettings,
+    conferenceSize: Int
 ): EffectiveConstraintsMap {
-    // FIXME figure out before merge - is using source count instead of endpoints
-    // Add 1 for the receiver endpoint, which is not in the list.
-    val effectiveLastN = effectiveLastN(allocationSettings.lastN, sources.size + 1)
+    val effectiveLastN = effectiveLastN(allocationSettings.lastN, conferenceSize)
 
     // Keep track of the number of sources with non-zero constraints. Once [effectiveLastN] of them have been
     // added, all other sources have effectiveConstraints 0, because they would never be forwarded by the

@@ -1617,6 +1617,7 @@ class BitrateControllerWrapper(
             }
         },
         Supplier { endpoints },
+        { endpoints.size + 1 },
         DiagnosticContext(),
         logger,
         clock,
