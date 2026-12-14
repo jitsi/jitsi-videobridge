@@ -45,9 +45,9 @@ public class ColibriWebSocket implements Session.Listener.AutoDemanding
     /**
      * The clock used to compute lastSendTime.
      */
-    private final Clock clock = Clock.systemUTC();
+    private final Clock clock;
 
-    /** The last time something was sent on this web socket */
+    /** The last time a message was sent on this web socket. Keepalive pings do not count. */
     private Instant lastSendTime = Instant.MIN;
 
     /** The recurring task to send pings on the connection, if needed. */
@@ -64,8 +64,21 @@ public class ColibriWebSocket implements Session.Listener.AutoDemanding
         EventHandler eventHandler
     )
     {
+        this(id, eventHandler, Clock.systemUTC());
+    }
+
+    /**
+     * Initializes a new {@link ColibriWebSocket} instance which uses a specific clock.
+     */
+    ColibriWebSocket(
+        String id,
+        EventHandler eventHandler,
+        Clock clock
+    )
+    {
         this.logger = new LoggerImpl(getClass().getName(), new LogContext(Map.of("id", id)));
         this.eventHandler = Objects.requireNonNull(eventHandler, "eventHandler");
+        this.clock = Objects.requireNonNull(clock, "clock");
     }
 
     public Session getSession()
@@ -135,21 +148,26 @@ public class ColibriWebSocket implements Session.Listener.AutoDemanding
         }
     }
 
-    private void maybeSendPing()
+    /**
+     * Sends a keepalive ping if no message was sent in the last keepalive ping interval, so that an idle web socket
+     * is not closed by the idle timeout.
+     */
+    void maybeSendPing()
     {
         try
         {
             Instant now = clock.instant();
             synchronized (this)
             {
+                // A ping does not update lastSendTime. Otherwise a tick of the pinger that runs a little earlier than
+                // a full interval after the previous ping would skip the ping.
                 if (Duration.between(lastSendTime, now).
-                    compareTo(WebsocketServiceConfig.config.getKeepalivePingInterval()) < 0)
+                    compareTo(WebsocketServiceConfig.config.getKeepalivePingInterval()) >= 0)
                 {
                     Session s = session;
                     if (s != null)
                     {
                         s.sendPing(ByteBuffer.allocate(0), Callback.NOOP);
-                        lastSendTime = clock.instant();
                     }
                 }
             }
