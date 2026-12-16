@@ -68,6 +68,13 @@ object VideobridgeMetrics {
     )
 
     @JvmField
+    val endpointMessagesRateLimited = metricsContainer.registerCounter(
+        "endpoint_messages_rate_limited",
+        "Number of messages from endpoints (EndpointMessage and EndpointStats) that the bridge did not forward, " +
+            "because the endpoint sent them above the rate limit."
+    )
+
+    @JvmField
     val colibriWebSocketMessagesReceived: CounterMetric = metricsContainer.registerCounter(
         "colibri_web_socket_messages_received",
         "Number of messages received from the data channels of the endpoints of this conference."
