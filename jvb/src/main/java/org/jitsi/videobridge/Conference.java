@@ -712,6 +712,41 @@ public class Conference
     }
 
     /**
+     * Whether a name in one of the {@code onStageSourceNames} lists is the name of a camera source in
+     * {@code conferenceSources}. Each name costs one set lookup, so the cost does not depend on the product of the
+     * number of names and the number of sources.
+     */
+    static boolean anyOnStageSourceIsCamera(
+            Collection<MediaSourceDesc> conferenceSources,
+            Collection<? extends Collection<String>> onStageSourceNames)
+    {
+        Set<String> cameraSourceNames = new HashSet<>();
+        for (MediaSourceDesc source : conferenceSources)
+        {
+            if (source.getVideoType() == VideoType.CAMERA)
+            {
+                cameraSourceNames.add(source.getSourceName());
+            }
+        }
+        if (cameraSourceNames.isEmpty())
+        {
+            return false;
+        }
+
+        for (Collection<String> names : onStageSourceNames)
+        {
+            for (String name : names)
+            {
+                if (cameraSourceNames.contains(name))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
      * Schedules sending a pre-emptive keyframe request (if necessary) when a new dominant speaker is elected.
      * @param dominantSpeaker the new dominant speaker.
      */
@@ -722,32 +757,30 @@ public class Conference
             return;
         }
 
-        boolean anyEndpointInStageView = false;
-        Set<String> allOnStageSourceNames = new HashSet<>();
+        List<List<String>> onStageSourceNames = new ArrayList<>();
         for (Endpoint otherEndpoint : getLocalEndpoints())
         {
             if (otherEndpoint != dominantSpeaker)
             {
-                allOnStageSourceNames.addAll(otherEndpoint.getOnStageSources());
-            }
-        }
-
-        for (String onStageSourceName : allOnStageSourceNames)
-        {
-            AbstractEndpoint owner = findSourceOwner(onStageSourceName);
-            if (owner != null)
-            {
-                // Do not anticipate a switch if all on-stage sources are DESKTOP
-                MediaSourceDesc onStageSource = owner.findMediaSourceDesc(onStageSourceName);
-                if (onStageSource != null && onStageSource.getVideoType() == VideoType.CAMERA)
+                List<String> names = otherEndpoint.getOnStageSources();
+                if (!names.isEmpty())
                 {
-                    anyEndpointInStageView = true;
-                    break;
+                    onStageSourceNames.add(names);
                 }
             }
         }
 
-        if (!anyEndpointInStageView)
+        List<MediaSourceDesc> conferenceSources = new ArrayList<>();
+        if (!onStageSourceNames.isEmpty())
+        {
+            for (AbstractEndpoint endpoint : endpointsById.values())
+            {
+                conferenceSources.addAll(Arrays.asList(endpoint.getMediaSources()));
+            }
+        }
+
+        // Do not anticipate a switch if all on-stage sources are DESKTOP
+        if (!anyOnStageSourceIsCamera(conferenceSources, onStageSourceNames))
         {
             // If all other endpoints are in tile view, there is no switch to anticipate. Don't trigger an unnecessary
             // keyframe.

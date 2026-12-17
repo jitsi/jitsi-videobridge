@@ -44,6 +44,24 @@ data class AllocationSettings @JvmOverloads constructor(
     /** A non-negative value is assumed as the available bandwidth in bps. A negative value is ignored. */
     val assumedBandwidthBps: Long = -1
 ) {
+    /**
+     * The on-stage sources followed by the selected sources, without duplicates, each mapped to its position in this
+     * order (on-stage sources are considered selected, with higher priority). Computed once for each instance, so
+     * that an allocation does not need to search the lists.
+     */
+    internal val selectedSourcePriorities: Map<String, Int> by lazy {
+        LinkedHashMap<String, Int>().apply {
+            onStageSources.forEach { putIfAbsent(it, size) }
+            selectedSources.forEach { putIfAbsent(it, size) }
+        }
+    }
+
+    private val onStageSourceNames: Set<String> by lazy { onStageSources.toHashSet() }
+
+    internal fun isOnStage(sourceName: String) = onStageSourceNames.contains(sourceName)
+
+    internal fun isOnStageOrSelected(sourceName: String) = selectedSourcePriorities.containsKey(sourceName)
+
     fun toJson(): ObjectNode {
         val mapper = ObjectMapper()
         return JsonNodeFactory.instance.objectNode().apply {
@@ -77,9 +95,12 @@ internal class AllocationSettingsWrapper(
     private val logger = createChildLogger(parentLogger)
 
     /**
-     * The last selected sources set signaled by the receiving endpoint.
+     * The last selected sources set signaled by the receiving endpoint, limited to [MAX_SOURCE_LIST_SIZE] entries.
      */
     private var selectedSources = emptyList<String>()
+
+    /** The fields for which a list longer than [MAX_SOURCE_LIST_SIZE] was logged at WARN level already. */
+    private val longListsLogged = mutableSetOf<String>()
 
     internal var lastN: Int = AllocationSettings.defaultInitialLastN
 
@@ -115,13 +136,13 @@ internal class AllocationSettingsWrapper(
                 changed = true
             }
         }
-        message.selectedSources?.let {
+        message.selectedSources?.let { limitSize(it, "selectedSources") }?.let {
             if (selectedSources != it) {
                 selectedSources = it
                 changed = true
             }
         }
-        message.onStageSources?.let {
+        message.onStageSources?.let { limitSize(it, "onStageSources") }?.let {
             if (onStageSources != it) {
                 onStageSources = it
                 changed = true
@@ -178,7 +199,30 @@ internal class AllocationSettingsWrapper(
         return false
     }
 
+    /**
+     * Keep only the first [MAX_SOURCE_LIST_SIZE] entries of a list of source names signaled by the receiver. Logs at
+     * WARN level the first time it drops entries of a field, and at DEBUG level after that.
+     */
+    private fun limitSize(sourceNames: List<String>, field: String): List<String> {
+        if (sourceNames.size <= MAX_SOURCE_LIST_SIZE) {
+            return sourceNames
+        }
+        val message = "Received $field with ${sourceNames.size} entries, using the first $MAX_SOURCE_LIST_SIZE."
+        if (longListsLogged.add(field)) {
+            logger.warn(message)
+        } else {
+            logger.debug { message }
+        }
+        return sourceNames.take(MAX_SOURCE_LIST_SIZE)
+    }
+
     companion object {
         val defaultDefaultConstraints = VideoConstraints(maxHeight = config.defaultMaxHeightPx)
+
+        /**
+         * The maximum number of entries used from each of the selectedSources and onStageSources lists. This is much
+         * more than the number of video sources in a typical conference.
+         */
+        const val MAX_SOURCE_LIST_SIZE = 1000
     }
 }
