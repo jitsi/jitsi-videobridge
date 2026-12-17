@@ -120,6 +120,40 @@ class AllocationSettingsTest : ShouldSpec() {
                     }
                 }
             }
+            context("With long lists of sources") {
+                val max = AllocationSettingsWrapper.MAX_SOURCE_LIST_SIZE
+                val longList = List(max + 10) { "S$it" }
+                val allocationSettings = AllocationSettingsWrapper()
+                allocationSettings.setBandwidthAllocationSettings(
+                    ReceiverVideoConstraintsMessage(onStageSources = longList, selectedSources = longList.reversed())
+                )
+                should("use only the first entries of each list") {
+                    allocationSettings.get().onStageSources shouldBe longList.take(max)
+                    allocationSettings.get().selectedSources shouldBe longList.reversed().take(max)
+                }
+                should("not consider the same long list a change") {
+                    allocationSettings.setBandwidthAllocationSettings(
+                        ReceiverVideoConstraintsMessage(selectedSources = longList.reversed())
+                    ) shouldBe false
+                }
+            }
+        }
+        context("selectedSourcePriorities") {
+            val allocationSettings = AllocationSettings(
+                onStageSources = listOf("S2", "S1", "S2"),
+                selectedSources = listOf("S3", "S1", "S4", "S3"),
+                defaultConstraints = VideoConstraints(720)
+            )
+            should("put the on-stage sources first, then the selected sources, without duplicates") {
+                allocationSettings.selectedSourcePriorities shouldBe mapOf("S2" to 0, "S1" to 1, "S3" to 2, "S4" to 3)
+                allocationSettings.selectedSourcePriorities.keys.toList() shouldBe listOf("S2", "S1", "S3", "S4")
+            }
+            should("tell which sources are on stage or selected") {
+                allocationSettings.isOnStage("S1") shouldBe true
+                allocationSettings.isOnStage("S3") shouldBe false
+                allocationSettings.isOnStageOrSelected("S3") shouldBe true
+                allocationSettings.isOnStageOrSelected("S5") shouldBe false
+            }
         }
     }
 }

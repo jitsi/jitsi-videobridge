@@ -177,8 +177,8 @@ internal class BandwidthAllocator<T : MediaSourceContainer>(
         lastUpdateTime = clock.instant()
 
         // Order the sources by selection, followed by Endpoint's speech activity.
-        val sources = endpointsSupplier.get().flatMap { it.mediaSources.toList() }.toMutableList()
-        val sortedSources = prioritize(sources, selectedSources)
+        val sources = endpointsSupplier.get().flatMap { it.mediaSources.toList() }
+        val sortedSources = prioritize(sources, allocationSettings.selectedSourcePriorities)
 
         // Extract and update the effective constraints.
         val oldEffectiveConstraints = effectiveConstraints
@@ -224,19 +224,6 @@ internal class BandwidthAllocator<T : MediaSourceContainer>(
             }
         }
     }
-
-    // On-stage sources are considered selected (with higher priority).
-    private val selectedSources: List<String>
-        get() {
-            // On-stage sources are considered selected (with higher priority).
-            val selectedSources = allocationSettings.onStageSources.toMutableList()
-            allocationSettings.selectedSources.forEach {
-                if (!selectedSources.contains(it)) {
-                    selectedSources.add(it)
-                }
-            }
-            return selectedSources
-        }
 
     /**
      * Implements the bandwidth allocation algorithm for the given ordered list of media sources.
@@ -343,7 +330,7 @@ internal class BandwidthAllocator<T : MediaSourceContainer>(
                 // I think this is not desired behavior. However, it is required for the "effective
                 // constraints" to work as designed.
                 effectiveConstraints[source]!!,
-                allocationSettings.onStageSources.contains(source.sourceName),
+                allocationSettings.isOnStage(source.sourceName),
                 diagnosticContext,
                 clock,
                 logger

@@ -144,6 +144,13 @@ class BitrateControllerTest : ShouldSpec() {
                 val ordered = prioritize(sources, listOf("s2", "s1", "s5"))
                 ordered.map { it.sourceName } shouldBe listOf("s2", "s1", "s5", "s6", "s4", "s3")
             }
+            context("With priorities that include sources not in the conference, and a disabled selected source") {
+                val sources = createSources("s6", "s5", "s4", "s3", "s2", "s1")
+                sources.first { it.sourceName == "s1" }.videoType = VideoType.DISABLED
+                sources.first { it.sourceName == "s4" }.videoType = VideoType.DISABLED
+                val ordered = prioritize(sources, mapOf("x" to 0, "s2" to 1, "s1" to 2, "y" to 3, "s5" to 4))
+                ordered.map { it.sourceName } shouldBe listOf("s2", "s5", "s6", "s3", "s4", "s1")
+            }
         }
 
         context("Retargeting receivers' keyframe requests") {
