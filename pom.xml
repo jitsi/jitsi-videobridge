@@ -28,8 +28,8 @@
         <kotest.version>5.9.1</kotest.version>
         <junit.version>5.14.4</junit.version>
         <junit.platform.version>1.14.4</junit.platform.version>
-        <jitsi.utils.version>1.0-156-gac44824</jitsi.utils.version>
-        <jicoco.version>1.1-185-g39d5766</jicoco.version>
+        <jitsi.utils.version>1.0-163-g5babc2c</jitsi.utils.version>
+        <jicoco.version>1.1-193-g9b9afd2</jicoco.version>
         <mockk.version>1.14.11</mockk.version>
         <ktlint.version>1.8.0</ktlint.version>
         <build-helper-maven-plugin.version>3.6.1</build-helper-maven-plugin.version>
@@ -139,17 +139,17 @@
             <dependency>
                 <groupId>${project.groupId}</groupId>
                 <artifactId>jitsi-metaconfig</artifactId>
-                <version>1.0-18-ge06bc45</version>
+                <version>1.0-21-g17e5b36</version>
             </dependency>
             <dependency>
                 <groupId>${project.groupId}</groupId>
                 <artifactId>ice4j</artifactId>
-                <version>3.2-33-g1f5aa35</version>
+                <version>3.2-34-g03a50eb</version>
             </dependency>
             <dependency>
                 <groupId>${project.groupId}</groupId>
                 <artifactId>jitsi-xmpp-extensions</artifactId>
-                <version>1.0-128-g1223d2e</version>
+                <version>1.0-136-g1a3ea16</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
