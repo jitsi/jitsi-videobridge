@@ -22,18 +22,6 @@ import org.jitsi.videobridge.jvbLastNSingleton
 import org.jitsi.videobridge.load_management.ConferenceSizeLastNLimits.Companion.singleton as conferenceSizeLimits
 
 /**
- * Same as the other [prioritize], with the selected sources given as a list of names in priority order. A name that
- * occurs more than once keeps its first position.
- */
-fun prioritize(
-    conferenceSources: MutableList<MediaSourceDesc>,
-    selectedSourceNames: List<String> = emptyList()
-): List<MediaSourceDesc> = prioritize(
-    conferenceSources,
-    LinkedHashMap<String, Int>().apply { selectedSourceNames.forEach { putIfAbsent(it, size) } }
-)
-
-/**
  * Orders [conferenceSources]: first the enabled selected sources, sorted by their position in
  * [selectedSourcePriorities]; then the other enabled sources; then all disabled sources, selected or not. The last two
  * groups keep the order of [conferenceSources].

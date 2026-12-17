@@ -131,17 +131,17 @@ class BitrateControllerTest : ShouldSpec() {
         context("Prioritization") {
             context("Without selection") {
                 val sources = createSources("s6", "s5", "s4", "s3", "s2", "s1")
-                val ordered = prioritize(sources)
+                val ordered = prioritize(sources, emptyMap())
                 ordered.map { it.sourceName } shouldBe listOf("s6", "s5", "s4", "s3", "s2", "s1")
             }
             context("With one selected") {
                 val sources = createSources("s6", "s5", "s4", "s3", "s2", "s1")
-                val ordered = prioritize(sources, listOf("s2"))
+                val ordered = prioritize(sources, mapOf("s2" to 0))
                 ordered.map { it.sourceName } shouldBe listOf("s2", "s6", "s5", "s4", "s3", "s1")
             }
             context("With multiple selected") {
                 val sources = createSources("s6", "s5", "s4", "s3", "s2", "s1")
-                val ordered = prioritize(sources, listOf("s2", "s1", "s5"))
+                val ordered = prioritize(sources, mapOf("s2" to 0, "s1" to 1, "s5" to 2))
                 ordered.map { it.sourceName } shouldBe listOf("s2", "s1", "s5", "s6", "s4", "s3")
             }
             context("With priorities that include sources not in the conference, and a disabled selected source") {

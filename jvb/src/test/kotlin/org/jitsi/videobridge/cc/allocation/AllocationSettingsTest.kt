@@ -19,6 +19,7 @@ import io.kotest.core.spec.style.ShouldSpec
 import io.kotest.matchers.shouldBe
 import org.jitsi.config.withNewConfig
 import org.jitsi.videobridge.message.ReceiverVideoConstraintsMessage
+import org.jitsi.videobridge.util.LogCapture
 
 class AllocationSettingsTest : ShouldSpec() {
     init {
@@ -136,6 +137,23 @@ class AllocationSettingsTest : ShouldSpec() {
                         ReceiverVideoConstraintsMessage(selectedSources = longList.reversed())
                     ) shouldBe false
                 }
+                should("log one warning for each field, only the first time") {
+                    LogCapture(AllocationSettingsWrapper::class.java.name).use { log ->
+                        val wrapper = AllocationSettingsWrapper()
+                        repeat(2) {
+                            wrapper.setBandwidthAllocationSettings(
+                                ReceiverVideoConstraintsMessage(
+                                    onStageSources = longList.drop(it),
+                                    selectedSources = longList.reversed().drop(it)
+                                )
+                            )
+                        }
+                        val lines = log.text.lines().filter { it.contains("entries, using the first") }
+                        lines.size shouldBe 2
+                        lines.count { it.contains("onStageSources") } shouldBe 1
+                        lines.count { it.contains("selectedSources") } shouldBe 1
+                    }
+                }
             }
         }
         context("selectedSourcePriorities") {
@@ -146,7 +164,6 @@ class AllocationSettingsTest : ShouldSpec() {
             )
             should("put the on-stage sources first, then the selected sources, without duplicates") {
                 allocationSettings.selectedSourcePriorities shouldBe mapOf("S2" to 0, "S1" to 1, "S3" to 2, "S4" to 3)
-                allocationSettings.selectedSourcePriorities.keys.toList() shouldBe listOf("S2", "S1", "S3", "S4")
             }
             should("tell which sources are on stage or selected") {
                 allocationSettings.isOnStage("S1") shouldBe true

@@ -99,8 +99,8 @@ internal class AllocationSettingsWrapper(
      */
     private var selectedSources = emptyList<String>()
 
-    /** Whether a list longer than [MAX_SOURCE_LIST_SIZE] was logged at WARN level already. */
-    private var longListLogged = false
+    /** The fields for which a list longer than [MAX_SOURCE_LIST_SIZE] was logged at WARN level already. */
+    private val longListsLogged = mutableSetOf<String>()
 
     internal var lastN: Int = AllocationSettings.defaultInitialLastN
 
@@ -201,18 +201,17 @@ internal class AllocationSettingsWrapper(
 
     /**
      * Keep only the first [MAX_SOURCE_LIST_SIZE] entries of a list of source names signaled by the receiver. Logs at
-     * WARN level the first time it drops entries, and at DEBUG level after that.
+     * WARN level the first time it drops entries of a field, and at DEBUG level after that.
      */
     private fun limitSize(sourceNames: List<String>, field: String): List<String> {
         if (sourceNames.size <= MAX_SOURCE_LIST_SIZE) {
             return sourceNames
         }
         val message = "Received $field with ${sourceNames.size} entries, using the first $MAX_SOURCE_LIST_SIZE."
-        if (longListLogged) {
-            logger.debug { message }
-        } else {
+        if (longListsLogged.add(field)) {
             logger.warn(message)
-            longListLogged = true
+        } else {
+            logger.debug { message }
         }
         return sourceNames.take(MAX_SOURCE_LIST_SIZE)
     }
