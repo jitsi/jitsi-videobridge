@@ -52,10 +52,25 @@ class PacketCache(
 
     private var stopped = false
 
-    private fun getCache(ssrc: Long): RtpPacketCache = packetCaches.computeIfAbsent(ssrc) {
+    /**
+     * Gets the cache for [ssrc], and creates it if it does not exist. Call this only from [insert]. A lookup must use
+     * [findCache].
+     */
+    private fun getOrCreateCache(ssrc: Long): RtpPacketCache = packetCaches.computeIfAbsent(ssrc) {
         RtpPacketCache(size, clock = clock)
     }.also { it.setLastAccess() }
         .also { expireCaches(it.lastAccessMillis) }
+
+    /**
+     * Gets the cache for [ssrc], or null if it does not exist. This does not create a cache, because the SSRC of a
+     * lookup can come from a remote endpoint (for example the media source SSRC of a NACK).
+     *
+     * If the cache exists, this updates its last access time, and the access order of [packetCaches] moves it to the
+     * end. In all cases, this removes the caches that were not used for [MAX_CACHE_LIFETIME_MILLIS].
+     */
+    private fun findCache(ssrc: Long): RtpPacketCache? = packetCaches[ssrc]
+        .also { it?.setLastAccess() }
+        .also { expireCaches(it?.lastAccessMillis ?: clock.millis()) }
 
     private fun expireCaches(now: Long) {
         synchronized(packetCaches) {
@@ -75,19 +90,19 @@ class PacketCache(
     /**
      * Stores a copy of the given packet in the cache.
      */
-    fun insert(packet: RtpPacket) = !stopped && packetPredicate(packet) && getCache(packet.ssrc).insert(packet)
+    fun insert(packet: RtpPacket) = !stopped && packetPredicate(packet) && getOrCreateCache(packet.ssrc).insert(packet)
 
     /**
      * Gets a copy of the packet in the cache with the given SSRC and sequence number, if the cache contains it.
      * The instance is wrapped in a [ArrayCache.Container].
      */
-    fun get(ssrc: Long, seqNum: Int): ArrayCache<RtpPacket>.Container? = getCache(ssrc).get(seqNum)
+    fun get(ssrc: Long, seqNum: Int): ArrayCache<RtpPacket>.Container? = findCache(ssrc)?.get(seqNum)
 
     /**
      * Gets the timestamps and the length of the packet in the cache with the given SSRC and sequence number, if the
      * cache contains it. This does not copy the packet, and it does not give access to the packet.
      */
-    fun getPacketInfo(ssrc: Long, seqNum: Int): CachedPacketInfo? = getCache(ssrc).peek(seqNum)?.let {
+    fun getPacketInfo(ssrc: Long, seqNum: Int): CachedPacketInfo? = findCache(ssrc)?.peek(seqNum)?.let {
         // The cache returns a null container on failure, never a container with a null packet.
         CachedPacketInfo(it.timeInserted, it.timeAdded, it.timeAddedUpdated, it.item!!.length)
     }
@@ -96,14 +111,16 @@ class PacketCache(
      * Gets copies of the latest packets in the cache. Returns packets which add up to no more than
      * [numBytes] bytes.
      */
-    fun getMany(ssrc: Long, numBytes: Int): Set<RtpPacket> = getCache(ssrc).getMany(numBytes)
+    fun getMany(ssrc: Long, numBytes: Int): Set<RtpPacket> = findCache(ssrc)?.getMany(numBytes) ?: emptySet()
 
     /**
      * Updates the timestamp of a packet in the cache (if it is in the cache). This is used when we re-transmit a
      * packet in order to update the timestamp without re-adding the packet to the cache (which is expensive).
      * This changes [ArrayCache.Container.timeAdded], but not [ArrayCache.Container.timeInserted].
      */
-    fun updateTimestamp(ssrc: Long, seqNum: Int, timeAdded: Long) = getCache(ssrc).updateTimestamp(seqNum, timeAdded)
+    fun updateTimestamp(ssrc: Long, seqNum: Int, timeAdded: Long) {
+        findCache(ssrc)?.updateTimestamp(seqNum, timeAdded)
+    }
 
     fun stop() {
         stopped = true

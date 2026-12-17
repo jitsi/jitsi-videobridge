@@ -686,6 +686,19 @@ class NackHandlerTest : ShouldSpec() {
                 }
             }
         }
+        context("NACKs for SSRCs for which no packet was sent") {
+            fillCache()
+            clock.elapse(100.ms)
+            for (ssrc in 1000L until 2000L) {
+                nackSsrc(ssrc, 0..0)
+            }
+            should("retransmit nothing, count cache misses, and create no new packet cache") {
+                retransmitted.size shouldBe 0
+                numCacheMisses() shouldBe 1000
+                // Each cache adds its size to the aggregated "size" stat.
+                packetCache.getNodeStats().getNumber("size") shouldBe numSsrcs * packetCache.size.toLong()
+            }
+        }
         context("The count of the received NACK packets") {
             fillCache()
             clock.elapse(100.ms)
