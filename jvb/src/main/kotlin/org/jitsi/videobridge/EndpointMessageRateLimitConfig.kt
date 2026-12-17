@@ -19,35 +19,40 @@ import org.jitsi.config.JitsiConfig
 import org.jitsi.metaconfig.config
 
 /**
- * The limits on the messages that the bridge forwards from one endpoint. Each endpoint has one limit for broadcast
- * messages (broadcast EndpointMessage and EndpointStats), and one limit for 1:1 EndpointMessage.
+ * The limits on the messages that the bridge forwards from one endpoint. The broadcast settings apply to broadcast
+ * EndpointMessage, and separately to EndpointStats. The 1:1 settings apply to 1:1 EndpointMessage.
  */
 class EndpointMessageRateLimitConfig private constructor() {
     val enabled: Boolean by config {
-        "videobridge.endpoint-message-rate-limit.enabled".from(JitsiConfig.newConfig)
+        ENABLED.from(JitsiConfig.newConfig)
     }
 
     /** The number of broadcast messages per second that the bucket refills (the sustained limit). */
     val broadcastRate: Double by config {
-        "videobridge.endpoint-message-rate-limit.broadcast.rate".from(JitsiConfig.newConfig)
+        "$BROADCAST.rate".from(JitsiConfig.newConfig)
     }
 
     /** The maximum number of broadcast messages that an endpoint can send at once (the capacity of the bucket). */
     val broadcastBurst: Int by config {
-        "videobridge.endpoint-message-rate-limit.broadcast.burst".from(JitsiConfig.newConfig)
+        "$BROADCAST.burst".from(JitsiConfig.newConfig)
     }
 
     /** The number of 1:1 messages per second that the bucket refills (the sustained limit). */
     val oneToOneRate: Double by config {
-        "videobridge.endpoint-message-rate-limit.one-to-one.rate".from(JitsiConfig.newConfig)
+        "$ONE_TO_ONE.rate".from(JitsiConfig.newConfig)
     }
 
     /** The maximum number of 1:1 messages that an endpoint can send at once (the capacity of the bucket). */
     val oneToOneBurst: Int by config {
-        "videobridge.endpoint-message-rate-limit.one-to-one.burst".from(JitsiConfig.newConfig)
+        "$ONE_TO_ONE.burst".from(JitsiConfig.newConfig)
     }
 
     companion object {
+        private const val PREFIX = "videobridge.endpoint-message-rate-limit"
+        const val ENABLED = "$PREFIX.enabled"
+        const val BROADCAST = "$PREFIX.broadcast"
+        const val ONE_TO_ONE = "$PREFIX.one-to-one"
+
         @JvmField
         val config = EndpointMessageRateLimitConfig()
     }

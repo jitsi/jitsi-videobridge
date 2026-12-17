@@ -107,21 +107,29 @@ class EndpointMessageTransportTest : ShouldSpec() {
                     verify(exactly = 21) { conference.sendMessage(any(), any(), true) }
 
                     transport.rateLimitedSummary() shouldBe
-                        "Did not forward messages from this endpoint above the rate limit: broadcast=6, 1:1=0."
+                        "Did not forward messages from this endpoint above the rate limit: broadcast=6, " +
+                        "EndpointStats=0, 1:1=0."
                     transport.debugState["rate_limited_broadcast"].asLong() shouldBe 6
+                    transport.debugState["rate_limited_endpoint_stats"].asLong() shouldBe 0
                     transport.debugState["rate_limited_one_to_one"].asLong() shouldBe 0
                     VideobridgeMetrics.endpointMessagesRateLimited.get() - metricBefore shouldBe 6
                 }
             }
-            should("apply the broadcast limit to EndpointStats") {
+            should("apply the broadcast settings to EndpointStats, in a separate bucket") {
                 withNewConfig(limits) {
                     val (conference, transport) = setup("abcdef01", FakeClock())
 
-                    repeat(15) { transport.endpointMessage(EndpointMessage("")) }
-                    repeat(10) { transport.endpointStats(EndpointStats()) }
-
+                    repeat(25) { transport.endpointMessage(EndpointMessage("")) }
                     verify(exactly = 20) { conference.sendMessage(any(), any(), true) }
-                    transport.debugState["rate_limited_broadcast"].asLong() shouldBe 5
+
+                    // The broadcast bucket is empty, and the EndpointStats bucket is still full.
+                    repeat(25) { transport.endpointStats(EndpointStats()) }
+                    verify(exactly = 40) { conference.sendMessage(any(), any(), true) }
+
+                    transport.rateLimitedSummary() shouldBe
+                        "Did not forward messages from this endpoint above the rate limit: broadcast=5, " +
+                        "EndpointStats=5, 1:1=0."
+                    transport.debugState["rate_limited_endpoint_stats"].asLong() shouldBe 5
                 }
             }
             should("apply a separate limit to 1:1 messages") {
@@ -139,7 +147,8 @@ class EndpointMessageTransportTest : ShouldSpec() {
                     verify(exactly = 20) { conference.sendMessage(any(), any(), true) }
 
                     transport.rateLimitedSummary() shouldBe
-                        "Did not forward messages from this endpoint above the rate limit: broadcast=0, 1:1=5."
+                        "Did not forward messages from this endpoint above the rate limit: broadcast=0, " +
+                        "EndpointStats=0, 1:1=5."
                 }
             }
             should("keep the limits of two senders apart") {
@@ -156,16 +165,28 @@ class EndpointMessageTransportTest : ShouldSpec() {
                     transport2.rateLimitedSummary() shouldBe null
                 }
             }
-            should("log the first message above the limit only") {
+            should("log the first message above the limit, then the count at most once a minute") {
                 withNewConfig(limits) {
                     LogCapture(EndpointMessageTransport::class.java.name).use { log ->
-                        val (_, transport) = setup("abcdef01", FakeClock())
+                        val clock = FakeClock()
+                        val (_, transport) = setup("abcdef01", clock)
 
-                        repeat(30) { transport.endpointMessage(EndpointMessage("")) }
-
+                        repeat(25) { transport.endpointMessage(EndpointMessage("")) }
                         Regex("above the rate limit").findAll(log.text).count() shouldBe 1
                         log.text shouldContain "Not forwarding broadcast messages from this endpoint above the " +
                             "rate limit (rate=10.0/s, burst=20)."
+
+                        // Less than a minute later: no new line.
+                        clock.elapse(59.secs)
+                        repeat(25) { transport.endpointMessage(EndpointMessage("")) }
+                        Regex("above the rate limit").findAll(log.text).count() shouldBe 1
+
+                        // A minute after the first line: one line with the count since that line.
+                        clock.elapse(2.secs)
+                        repeat(25) { transport.endpointMessage(EndpointMessage("")) }
+                        Regex("above the rate limit").findAll(log.text).count() shouldBe 2
+                        log.text shouldContain "Did not forward 10 broadcast messages from this endpoint above the " +
+                            "rate limit in the last 61 s (11 in total)."
                     }
                 }
             }
@@ -176,6 +197,12 @@ class EndpointMessageTransportTest : ShouldSpec() {
 
                     repeat(25) { transport.endpointMessage(EndpointMessage("")) }
                     repeat(35) { transport.endpointMessage(EndpointMessage("abcdef02")) }
+                    repeat(25) { transport.endpointStats(EndpointStats()) }
+                    // Make sure that every bucket is empty.
+                    transport.debugState["rate_limited_broadcast"].asLong() shouldBe 5
+                    transport.debugState["rate_limited_one_to_one"].asLong() shouldBe 5
+                    transport.debugState["rate_limited_endpoint_stats"].asLong() shouldBe 5
+
                     val constraints = ReceiverVideoConstraintsMessage(lastN = 3)
                     transport.receiverVideoConstraints(constraints)
                     transport.lastN(LastNMessage(5))
@@ -194,20 +221,32 @@ class EndpointMessageTransportTest : ShouldSpec() {
                     transport.rateLimitedSummary() shouldBe null
                 }
             }
-            should("not limit a kind of message when its configuration is not valid") {
-                withNewConfig(
-                    "videobridge.endpoint-message-rate-limit { enabled = true, " +
-                        "broadcast { rate = 0, burst = 20 }, one-to-one { rate = 10, burst = 0 } }"
-                ) {
+            listOf(
+                "broadcast { rate = 0, burst = 20 }, one-to-one { rate = 10, burst = 0 }",
+                "broadcast { rate = fast, burst = 20 }, one-to-one { rate = 10, burst = many }"
+            ).forEach { settings ->
+                should("not limit a kind of message when its configuration is not valid: $settings") {
+                    withNewConfig("videobridge.endpoint-message-rate-limit { enabled = true, $settings }") {
+                        val (conference, transport) = setup("abcdef01", FakeClock())
+                        val target = mockk<Endpoint>(relaxed = true)
+                        every { conference.getEndpoint("abcdef02") } returns target
+
+                        repeat(100) { transport.endpointMessage(EndpointMessage("")) }
+                        repeat(100) { transport.endpointStats(EndpointStats()) }
+                        repeat(100) { transport.endpointMessage(EndpointMessage("abcdef02")) }
+
+                        verify(exactly = 200) { conference.sendMessage(any(), any(), true) }
+                        verify(exactly = 100) { target.sendMessage(any()) }
+                    }
+                }
+            }
+            should("not limit messages when enabled cannot be read") {
+                withNewConfig("videobridge.endpoint-message-rate-limit.enabled = sometimes") {
                     val (conference, transport) = setup("abcdef01", FakeClock())
-                    val target = mockk<Endpoint>(relaxed = true)
-                    every { conference.getEndpoint("abcdef02") } returns target
 
-                    repeat(100) { transport.endpointMessage(EndpointMessage("")) }
-                    repeat(100) { transport.endpointMessage(EndpointMessage("abcdef02")) }
+                    repeat(1000) { transport.endpointMessage(EndpointMessage("")) }
 
-                    verify(exactly = 100) { conference.sendMessage(any(), any(), true) }
-                    verify(exactly = 100) { target.sendMessage(any()) }
+                    verify(exactly = 1000) { conference.sendMessage(any(), any(), true) }
                 }
             }
             should("allow the default bursts and rates") {

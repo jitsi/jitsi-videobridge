@@ -89,11 +89,18 @@ public class EndpointMessageTransport
     private final AtomicBoolean loggedTranscriberIdDrop = new AtomicBoolean(false);
 
     /**
-     * Limits the broadcast messages (broadcast EndpointMessage and EndpointStats) that the bridge forwards from this
-     * endpoint, or {@code null} if there is no limit.
+     * Limits the broadcast EndpointMessages that the bridge forwards from this endpoint, or {@code null} if there is no
+     * limit.
      */
     @Nullable
     private final ForwardedMessageLimiter broadcastLimiter;
+
+    /**
+     * Limits the EndpointStats that the bridge forwards from this endpoint, or {@code null} if there is no limit. It
+     * uses the broadcast settings, in a bucket of its own.
+     */
+    @Nullable
+    private final ForwardedMessageLimiter statsLimiter;
 
     /**
      * Limits the 1:1 EndpointMessages that the bridge forwards from this endpoint, or {@code null} if there is no
@@ -105,15 +112,8 @@ public class EndpointMessageTransport
     /**
      * Initializes a new {@link EndpointMessageTransport} instance.
      * @param endpoint the associated {@link Endpoint}.
+     * @param clock the clock for the rate limits.
      */
-    EndpointMessageTransport(
-        @NotNull Endpoint endpoint,
-        EndpointMessageTransportEventHandler eventHandler,
-        Logger parentLogger)
-    {
-        this(endpoint, eventHandler, parentLogger, Clock.systemUTC());
-    }
-
     EndpointMessageTransport(
         @NotNull Endpoint endpoint,
         EndpointMessageTransportEventHandler eventHandler,
@@ -125,24 +125,34 @@ public class EndpointMessageTransport
         this.eventHandler = eventHandler;
 
         EndpointMessageRateLimitConfig rateLimitConfig = EndpointMessageRateLimitConfig.config;
-        if (rateLimitConfig.getEnabled())
+        if (ForwardedMessageLimiter.enabled(rateLimitConfig))
         {
             broadcastLimiter = ForwardedMessageLimiter.create(
                 "broadcast",
-                rateLimitConfig.getBroadcastRate(),
-                rateLimitConfig.getBroadcastBurst(),
+                EndpointMessageRateLimitConfig.BROADCAST,
+                rateLimitConfig::getBroadcastRate,
+                rateLimitConfig::getBroadcastBurst,
+                clock,
+                getLogger());
+            statsLimiter = ForwardedMessageLimiter.create(
+                "EndpointStats",
+                EndpointMessageRateLimitConfig.BROADCAST,
+                rateLimitConfig::getBroadcastRate,
+                rateLimitConfig::getBroadcastBurst,
                 clock,
                 getLogger());
             oneToOneLimiter = ForwardedMessageLimiter.create(
                 "1:1",
-                rateLimitConfig.getOneToOneRate(),
-                rateLimitConfig.getOneToOneBurst(),
+                EndpointMessageRateLimitConfig.ONE_TO_ONE,
+                rateLimitConfig::getOneToOneRate,
+                rateLimitConfig::getOneToOneBurst,
                 clock,
                 getLogger());
         }
         else
         {
             broadcastLimiter = null;
+            statsLimiter = null;
             oneToOneLimiter = null;
         }
     }
@@ -165,13 +175,14 @@ public class EndpointMessageTransport
     public String rateLimitedSummary()
     {
         long broadcast = droppedCount(broadcastLimiter);
+        long stats = droppedCount(statsLimiter);
         long oneToOne = droppedCount(oneToOneLimiter);
-        if (broadcast == 0 && oneToOne == 0)
+        if (broadcast == 0 && stats == 0 && oneToOne == 0)
         {
             return null;
         }
         return "Did not forward messages from this endpoint above the rate limit: broadcast=" + broadcast
-            + ", 1:1=" + oneToOne + ".";
+            + ", EndpointStats=" + stats + ", 1:1=" + oneToOne + ".";
     }
 
     /**
@@ -568,6 +579,7 @@ public class EndpointMessageTransport
         sentMessagesCounts.forEach((k, v) -> sentCounts.put(k, v.get()));
         debugState.set("sent_counts", sentCounts);
         debugState.put("rate_limited_broadcast", droppedCount(broadcastLimiter));
+        debugState.put("rate_limited_endpoint_stats", droppedCount(statsLimiter));
         debugState.put("rate_limited_one_to_one", droppedCount(oneToOneLimiter));
 
         return debugState;
@@ -688,7 +700,7 @@ public class EndpointMessageTransport
             return null;
         }
 
-        if (!allow(broadcastLimiter))
+        if (!allow(statsLimiter))
         {
             return null;
         }
