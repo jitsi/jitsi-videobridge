@@ -297,7 +297,8 @@ class Endpoint @JvmOverloads constructor(
     override val messageTransport = EndpointMessageTransport(
         this,
         conference,
-        logger
+        logger,
+        clock
     )
 
     /**
@@ -1318,6 +1319,7 @@ class Endpoint @JvmOverloads constructor(
 
         sctpSendFailureLogger.flush()
         messageTransport.droppedMessagesSummary()?.let { logger.info(it) }
+        messageTransport.rateLimitedSummary()?.let { logger.info(it) }
 
         bandwidthProbing.enabled = false
         recurringRunnableExecutor.deRegisterRecurringRunnable(bandwidthProbing)

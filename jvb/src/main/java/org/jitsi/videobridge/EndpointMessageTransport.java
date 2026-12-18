@@ -30,6 +30,7 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.lang.ref.*;
+import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
@@ -88,17 +89,100 @@ public class EndpointMessageTransport
     private final AtomicBoolean loggedTranscriberIdDrop = new AtomicBoolean(false);
 
     /**
+     * Limits the broadcast EndpointMessages that the bridge forwards from this endpoint, or {@code null} if there is no
+     * limit.
+     */
+    @Nullable
+    private final ForwardedMessageLimiter broadcastLimiter;
+
+    /**
+     * Limits the EndpointStats that the bridge forwards from this endpoint, or {@code null} if there is no limit. It
+     * uses the broadcast settings, in a bucket of its own.
+     */
+    @Nullable
+    private final ForwardedMessageLimiter statsLimiter;
+
+    /**
+     * Limits the 1:1 EndpointMessages that the bridge forwards from this endpoint, or {@code null} if there is no
+     * limit.
+     */
+    @Nullable
+    private final ForwardedMessageLimiter oneToOneLimiter;
+
+    /**
      * Initializes a new {@link EndpointMessageTransport} instance.
      * @param endpoint the associated {@link Endpoint}.
+     * @param clock the clock for the rate limits.
      */
     EndpointMessageTransport(
         @NotNull Endpoint endpoint,
         EndpointMessageTransportEventHandler eventHandler,
-        Logger parentLogger)
+        Logger parentLogger,
+        @NotNull Clock clock)
     {
         super(parentLogger);
         this.endpoint = endpoint;
         this.eventHandler = eventHandler;
+
+        EndpointMessageRateLimitConfig rateLimitConfig = EndpointMessageRateLimitConfig.config;
+        if (ForwardedMessageLimiter.enabled(rateLimitConfig))
+        {
+            broadcastLimiter = ForwardedMessageLimiter.create(
+                "broadcast",
+                EndpointMessageRateLimitConfig.BROADCAST,
+                rateLimitConfig::getBroadcastRate,
+                rateLimitConfig::getBroadcastBurst,
+                clock,
+                getLogger());
+            statsLimiter = ForwardedMessageLimiter.create(
+                "EndpointStats",
+                EndpointMessageRateLimitConfig.BROADCAST,
+                rateLimitConfig::getBroadcastRate,
+                rateLimitConfig::getBroadcastBurst,
+                clock,
+                getLogger());
+            oneToOneLimiter = ForwardedMessageLimiter.create(
+                "1:1",
+                EndpointMessageRateLimitConfig.ONE_TO_ONE,
+                rateLimitConfig::getOneToOneRate,
+                rateLimitConfig::getOneToOneBurst,
+                clock,
+                getLogger());
+        }
+        else
+        {
+            broadcastLimiter = null;
+            statsLimiter = null;
+            oneToOneLimiter = null;
+        }
+    }
+
+    private static boolean allow(@Nullable ForwardedMessageLimiter limiter)
+    {
+        return limiter == null || limiter.allow();
+    }
+
+    private static long droppedCount(@Nullable ForwardedMessageLimiter limiter)
+    {
+        return limiter == null ? 0 : limiter.getDroppedCount();
+    }
+
+    /**
+     * Describes the messages from this endpoint that the bridge did not forward because of the rate limits.
+     * @return the description, or null if every message was within the limits.
+     */
+    @Nullable
+    public String rateLimitedSummary()
+    {
+        long broadcast = droppedCount(broadcastLimiter);
+        long stats = droppedCount(statsLimiter);
+        long oneToOne = droppedCount(oneToOneLimiter);
+        if (broadcast == 0 && stats == 0 && oneToOne == 0)
+        {
+            return null;
+        }
+        return "Did not forward messages from this endpoint above the rate limit: broadcast=" + broadcast
+            + ", EndpointStats=" + stats + ", 1:1=" + oneToOne + ".";
     }
 
     /**
@@ -494,6 +578,9 @@ public class EndpointMessageTransport
         ObjectNode sentCounts = JsonNodeFactory.instance.objectNode();
         sentMessagesCounts.forEach((k, v) -> sentCounts.put(k, v.get()));
         debugState.set("sent_counts", sentCounts);
+        debugState.put("rate_limited_broadcast", droppedCount(broadcastLimiter));
+        debugState.put("rate_limited_endpoint_stats", droppedCount(statsLimiter));
+        debugState.put("rate_limited_one_to_one", droppedCount(oneToOneLimiter));
 
         return debugState;
     }
@@ -542,6 +629,13 @@ public class EndpointMessageTransport
             {
                 getLogger().warn("Not forwarding endpoint messages from an endpoint with the transcriber ID");
             }
+            return null;
+        }
+
+        // A message above the limit is dropped. A message that is dropped later (an unknown target, an expired
+        // conference) also counts toward the limit.
+        if (!allow(message.isBroadcast() ? broadcastLimiter : oneToOneLimiter))
+        {
             return null;
         }
 
@@ -603,6 +697,11 @@ public class EndpointMessageTransport
         if (endpoint.getVisitor())
         {
             getLogger().warn("Not forwarding endpoint stats from visitor endpoint");
+            return null;
+        }
+
+        if (!allow(statsLimiter))
+        {
             return null;
         }
 
