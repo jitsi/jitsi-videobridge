@@ -85,6 +85,16 @@ public class ColibriWebSocket implements Session.Listener.AutoDemanding
     }
 
     /**
+     * Handles a pong received on this web socket, in response to one of our keepalive pings.
+     * @param payload the payload of the pong.
+     */
+    @Override
+    public void onWebSocketPong(ByteBuffer payload)
+    {
+        eventHandler.webSocketPongReceived(this);
+    }
+
+    /**
      * Handles the event of this web socket being connected. Finds the
      * destination COLIBRI {@link Endpoint} and authenticates the request
      * based on the password.
@@ -193,6 +203,15 @@ public class ColibriWebSocket implements Session.Listener.AutoDemanding
          * @param ws the {@link ColibriWebSocket} from which a message was received.
          */
         void webSocketTextReceived(ColibriWebSocket ws, String message);
+
+        /**
+         * Notifies that a pong has been received from a specific {@link ColibriWebSocket} instance associated with
+         * it.
+         * @param ws the {@link ColibriWebSocket} from which a pong was received.
+         */
+        default void webSocketPongReceived(ColibriWebSocket ws)
+        {
+        }
 
         /**
          * An error occurred for a specific websocket.

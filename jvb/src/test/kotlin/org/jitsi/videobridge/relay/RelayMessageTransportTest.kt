@@ -20,15 +20,38 @@ import io.kotest.core.spec.style.ShouldSpec
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import org.jitsi.utils.logging2.createLogger
 import org.jitsi.videobridge.datachannel.DataChannel
 import org.jitsi.videobridge.message.ConnectionStats
 import org.jitsi.videobridge.message.ForwardedSourcesMessage
+import org.jitsi.videobridge.websocket.ColibriWebSocket
 
 class RelayMessageTransportTest : ShouldSpec() {
     override fun isolationMode() = IsolationMode.InstancePerLeaf
 
     init {
+        context("Activity on the WebSocket") {
+            val relay = mockk<Relay>(relaxed = true)
+            val transport = RelayMessageTransport(relay, mockk(relaxed = true), createLogger())
+            val webSocket = mockk<ColibriWebSocket>(relaxed = true)
+            transport.webSocketConnected(webSocket)
+
+            should("be reported to the relay for a message") {
+                transport.webSocketTextReceived(webSocket, "{\"colibriClass\":\"ClientHello\"}")
+                verify(exactly = 1) { relay.webSocketActivity() }
+            }
+            should("be reported to the relay for a pong") {
+                transport.webSocketPongReceived(webSocket)
+                verify(exactly = 1) { relay.webSocketActivity() }
+            }
+            should("not be reported for a WebSocket the transport does not use") {
+                val other = mockk<ColibriWebSocket>(relaxed = true)
+                transport.webSocketTextReceived(other, "{\"colibriClass\":\"ClientHello\"}")
+                transport.webSocketPongReceived(other)
+                verify(exactly = 0) { relay.webSocketActivity() }
+            }
+        }
         context("Messages that the data channel does not accept") {
             val transport = RelayMessageTransport(mockk(relaxed = true), mockk(relaxed = true), createLogger())
             // The transport keeps only a weak reference to the data channel.

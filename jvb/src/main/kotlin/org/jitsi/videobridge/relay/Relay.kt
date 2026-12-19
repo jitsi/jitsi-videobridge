@@ -184,6 +184,10 @@ class Relay @JvmOverloads constructor(
     @Volatile
     private var lastPacketReceived: Instant = NEVER
 
+    /** The last time the peer bridge sent a message or a pong on the relay's colibri web socket. */
+    @Volatile
+    private var lastWebSocketActivity: Instant = NEVER
+
     private val sctpHandler = if (sctpConfig.enabled) DcSctpHandler() else null
 
     /** The [DcSctpTransport] instance we'll use to manage the SCTP connection */
@@ -1113,13 +1117,26 @@ class Relay @JvmOverloads constructor(
     }
 
     /**
-     * The last time the peer bridge was seen alive: the last packet [iceTransport] delivered, or the last success
-     * response to one of this bridge's ICE consent checks. Packets are counted before authentication, as RTP and RTCP
-     * are for an [Endpoint], and unlike for an [Endpoint] DTLS counts too, because it carries the SCTP data channel.
-     * Consent alone is not enough; see doc/relay.md.
+     * The last time the peer bridge was seen alive: the last packet [iceTransport] delivered, the last message or pong
+     * received on the relay's colibri web socket, or the last success response to one of this bridge's ICE consent
+     * checks. Packets are counted before authentication, as RTP and RTCP are for an [Endpoint], and unlike for an
+     * [Endpoint] DTLS counts too, because it carries the SCTP data channel. Consent alone is not enough; see
+     * doc/relay.md.
      */
     val lastIncomingActivity: Instant
-        get() = maxOf(lastPacketReceived, transceiver.packetIOActivity.lastIncomingActivityInstant)
+        get() = maxOf(
+            lastPacketReceived,
+            lastWebSocketActivity,
+            transceiver.packetIOActivity.lastIncomingActivityInstant
+        )
+
+    /**
+     * Notifies this [Relay] that the peer bridge sent a message or a pong on the relay's colibri web socket, which
+     * shows that the peer is alive as SCTP heartbeats do on a data channel.
+     */
+    fun webSocketActivity() {
+        lastWebSocketActivity = clock.instant()
+    }
 
     /**
      * Whether this [Relay] should be expired by the bridge itself, because its peer bridge is gone. Mirrors
