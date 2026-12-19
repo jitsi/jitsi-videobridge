@@ -37,6 +37,7 @@ import org.jitsi.videobridge.util.BooleanStateTimeTracker
 import java.time.Clock
 import java.time.Duration
 import java.util.concurrent.ScheduledExecutorService
+import java.util.function.IntSupplier
 import java.util.function.Supplier
 
 /**
@@ -51,6 +52,7 @@ import java.util.function.Supplier
 class BitrateController<T : MediaSourceContainer> @JvmOverloads constructor(
     eventHandler: EventHandler,
     endpointsSupplier: Supplier<List<T>>,
+    conferenceSize: IntSupplier,
     private val diagnosticContext: DiagnosticContext,
     parentLogger: Logger,
     private val clock: Clock = Clock.systemUTC(),
@@ -93,6 +95,7 @@ class BitrateController<T : MediaSourceContainer> @JvmOverloads constructor(
         BandwidthAllocator(
             bitrateAllocatorEventHandler,
             endpointsSupplier,
+            conferenceSize,
             Supplier { trustBwe },
             parentLogger,
             diagnosticContext,

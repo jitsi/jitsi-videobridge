@@ -23,14 +23,23 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.mockk.every
 import io.mockk.mockk
 import org.jitsi.ConfigTest
+import org.jitsi.config.withNewConfig
 import org.jitsi.nlj.DebugStateMode
+import org.jitsi.nlj.MediaSourceDesc
+import org.jitsi.nlj.RtpEncodingDesc
+import org.jitsi.nlj.RtpLayerDesc
+import org.jitsi.nlj.VideoType
+import org.jitsi.nlj.rtp.codec.vpx.VpxRtpLayerDesc
 import org.jitsi.utils.hours
 import org.jitsi.utils.logging2.LoggerImpl
 import org.jitsi.utils.mins
 import org.jitsi.utils.secs
 import org.jitsi.utils.time.FakeClock
+import org.jitsi.videobridge.cc.allocation.VideoConstraints
+import org.jitsi.videobridge.message.ReceiverVideoConstraintsMessage
 import org.jitsi.videobridge.relay.AudioSourceDesc
 import org.jitsi.videobridge.relay.SyntheticSourceKind
 import org.jxmpp.jid.impl.JidCreate
@@ -59,6 +68,60 @@ class ConferenceTest : ConfigTest() {
                     }
                 } finally {
                     expire()
+                }
+            }
+        }
+        should("apply the conference-size LastN based on registered endpoints") {
+            fun source(owner: String, index: Int, ssrc: Long, type: VideoType = VideoType.CAMERA) = MediaSourceDesc(
+                arrayOf(RtpEncodingDesc(ssrc, arrayOf<RtpLayerDesc>(VpxRtpLayerDesc(0, 0, -1, 180, 30.0)))),
+                owner,
+                "$owner-v$index",
+                type
+            )
+
+            withNewConfig("videobridge.load-management.conference-last-n-limits { 4 = 2 }") {
+                with(Conference(videobridge, "id", name, null, false)) {
+                    try {
+                        val receiver =
+                            createLocalEndpoint("receiver", true, false, false, false, false, false, false)
+                        val first = createLocalEndpoint("first", true, false, false, false, false, false, false)
+                        val second = createLocalEndpoint("second", true, false, false, false, false, false, false)
+                        first.mediaSources = arrayOf(
+                            source(first.id, 0, 1),
+                            source(first.id, 1, 2, VideoType.DESKTOP)
+                        )
+                        second.mediaSources = arrayOf(source(second.id, 0, 3))
+                        receiver.setBandwidthAllocationSettings(
+                            ReceiverVideoConstraintsMessage(defaultConstraints = VideoConstraints(180))
+                        )
+
+                        // The receiver and both senders count once. The screenshare uses a video slot.
+                        receiver.numForwardedSources() shouldBe 3
+
+                        val visitor = createLocalEndpoint("visitor", true, false, false, true, false, false, false)
+                        receiver.lastNEndpointsChanged()
+                        receiver.numForwardedSources() shouldBe 2
+                        visitor.expire()
+                        receiver.lastNEndpointsChanged()
+                        receiver.numForwardedSources() shouldBe 3
+
+                        val relay = createRelay("relay", null, true, false)
+                        val remote = relay.addRemoteEndpoint(
+                            "remote",
+                            null,
+                            listOf(AudioSourceDesc(10L, "remote", "remote-a0")),
+                            emptyList()
+                        )!!
+                        addEndpoints(setOf(remote))
+                        receiver.lastNEndpointsChanged()
+                        receiver.numForwardedSources() shouldBe 2
+
+                        relay.removeRemoteEndpoint(remote.id)
+                        receiver.lastNEndpointsChanged()
+                        receiver.numForwardedSources() shouldBe 3
+                    } finally {
+                        expire()
+                    }
                 }
             }
         }
@@ -232,6 +295,62 @@ class ConferenceTest : ConfigTest() {
                     }
                 } finally {
                     expire()
+                }
+            }
+        }
+        context("Last N endpoint order") {
+            should("drop an expired local endpoint") {
+                with(Conference(videobridge, "id", name, null, false)) {
+                    try {
+                        val leaving = createLocalEndpoint("leaving", true, false, false, false, false, false, false)
+                        val remaining = createLocalEndpoint("remaining", true, false, false, false, false, false, false)
+                        speechActivity.orderedEndpoints.toSet() shouldBe setOf(leaving, remaining)
+
+                        leaving.expire()
+
+                        endpointCount shouldBe 1
+                        speechActivity.orderedEndpoints shouldBe listOf(remaining)
+                    } finally {
+                        expire()
+                    }
+                }
+            }
+            should("drop an expired relayed endpoint") {
+                with(Conference(videobridge, "id", name, null, false)) {
+                    try {
+                        val remaining = createLocalEndpoint("remaining", true, false, false, false, false, false, false)
+                        val relay = createRelay("relay-id", "mesh-id", true, true)
+                        val remote = relay.addRemoteEndpoint("remote", null, emptyList(), emptyList())!!
+                        addEndpoints(setOf(remote))
+                        speechActivity.orderedEndpoints.toSet() shouldBe setOf(remaining, remote)
+
+                        relay.removeRemoteEndpoint(remote.id)
+
+                        endpointCount shouldBe 1
+                        speechActivity.orderedEndpoints shouldBe listOf(remaining)
+                    } finally {
+                        expire()
+                    }
+                }
+            }
+            should("clear the order once during conference expiry") {
+                val bridge = mockk<Videobridge>(relaxed = true)
+                with(Conference(bridge, "id", name, null, false)) {
+                    try {
+                        createLocalEndpoint("first", true, false, false, false, false, false, false)
+                        createLocalEndpoint("second", true, false, false, false, false, false, false)
+                        val orderSizes = mutableListOf<Int>()
+                        every { bridge.localEndpointExpired(false) } answers {
+                            orderSizes.add(speechActivity.orderedEndpoints.size)
+                        }
+
+                        expire()
+
+                        orderSizes shouldBe listOf(2, 2)
+                        speechActivity.orderedEndpoints shouldBe emptyList()
+                    } finally {
+                        expire()
+                    }
                 }
             }
         }
