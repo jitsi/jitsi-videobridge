@@ -1158,7 +1158,8 @@ class Relay @JvmOverloads constructor(
         val lastActivity = lastIncomingActivity
         val now = clock.instant()
 
-        if (lastActivity == NEVER) {
+        // WebSocket activity does not show that ICE will ever connect, so it doesn't count here.
+        if (maxOf(lastPacketReceived, transceiver.packetIOActivity.lastIncomingActivityInstant) == NEVER) {
             val timeSinceCreation = Duration.between(creationTime, now)
             if (timeSinceCreation > Endpoint.epTimeout) {
                 logger.info("ICE has neither failed nor connected after $timeSinceCreation, expiring")

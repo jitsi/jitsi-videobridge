@@ -130,6 +130,27 @@ class RelayTest : ConfigTest() {
                     conference.expire()
                 }
             }
+            should("expire a relay whose ICE never connects, though its peer talks on the WebSocket") {
+                val clock = FakeClock()
+                val conference = Conference(videobridge, "id", name, null, false, clock)
+                val relay = Relay("relay-id", conference, LoggerImpl("test"), "mesh-id", true, true, clock)
+                val webSocket = mockk<ColibriWebSocket>(relaxed = true)
+                try {
+                    val transport = relay.getMessageTransport()
+                    transport.webSocketConnected(webSocket)
+                    repeat(8) {
+                        clock.elapse(15.secs)
+                        relay.shouldExpire() shouldBe false
+                        transport.webSocketPongReceived(webSocket)
+                    }
+                    // 120 seconds after creation, ICE has not connected.
+                    clock.elapse(1.secs)
+                    relay.shouldExpire() shouldBe true
+                } finally {
+                    relay.expire()
+                    conference.expire()
+                }
+            }
             should("count a packet without a receive time as received when it is handled") {
                 val clock = FakeClock()
                 val conference = Conference(videobridge, "id", name, null, false, clock)
