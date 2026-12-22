@@ -35,6 +35,7 @@ import org.jitsi.utils.logging2.Logger
 import org.jitsi.utils.logging2.cdebug
 import org.jitsi.utils.logging2.cerror
 import org.jitsi.utils.logging2.cinfo
+import org.jitsi.utils.logging2.cwarn
 import java.math.BigInteger
 import java.security.KeyPair
 import java.security.KeyPairGenerator
@@ -265,7 +266,10 @@ inline fun Logger.notifyAlertRaised(alertLevel: Short, alertDescription: Short, 
     when {
         alertDescription == AlertDescription.close_notify -> cdebug { "close_notify raised, connection closing" }
 
-        alertLevel == AlertLevel.fatal -> cerror {
+        // In DTLS, BouncyCastle raises every fatal alert with no message and no cause (DTLSRecordLayer.fail), then
+        // throws the exception that caused it. The caller logs that exception, so this line adds only the alert
+        // name, and warn is enough.
+        alertLevel == AlertLevel.fatal -> cwarn {
             "Fatal alert raised: ${AlertDescription.getName(alertDescription)}$detail"
         }
 

@@ -92,7 +92,7 @@ class DtlsTransport(parentLogger: Logger, id: String) {
                     if (!dtlsFailed) {
                         dtlsFailed = true
                         val message = "The DTLS connection failed, no more DTLS data can be exchanged over it"
-                        // An alert we raised was already logged with its cause at error level (DtlsUtils); the peer's
+                        // A TlsFatalAlert is an alert that we raised: log it at error, with the exception. The peer's
                         // reason for an alert it sent is its own, and often a routine teardown.
                         if (e is TlsFatalAlertReceived) logger.warn(message, e) else logger.error(message, e)
                     }
