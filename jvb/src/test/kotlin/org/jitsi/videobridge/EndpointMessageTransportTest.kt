@@ -88,6 +88,24 @@ class EndpointMessageTransportTest : ShouldSpec() {
                 verify(exactly = 0) { target.sendMessage(any()) }
             }
         }
+        context("Messages from a visitor endpoint") {
+            should("not be forwarded, and be logged once for each kind of message") {
+                LogCapture(EndpointMessageTransport::class.java.name).use { log ->
+                    val (conference, transport) = setup("abcdef01", visitor = true)
+                    val target = mockk<Endpoint>(relaxed = true)
+                    every { conference.getEndpoint("abcdef02") } returns target
+
+                    repeat(5) { transport.endpointMessage(EndpointMessage("")) }
+                    repeat(5) { transport.endpointMessage(EndpointMessage("abcdef02")) }
+                    repeat(5) { transport.endpointStats(EndpointStats()) }
+
+                    verify(exactly = 0) { conference.sendMessage(any(), any(), any()) }
+                    verify(exactly = 0) { target.sendMessage(any()) }
+                    Regex("Not forwarding endpoint message from visitor endpoint").findAll(log.text).count() shouldBe 1
+                    Regex("Not forwarding endpoint stats from visitor endpoint").findAll(log.text).count() shouldBe 1
+                }
+            }
+        }
         context("The rate limits for forwarded messages") {
             val limits = "videobridge.endpoint-message-rate-limit { enabled = true, " +
                 "broadcast { rate = 10, burst = 20 }, one-to-one { rate = 10, burst = 30 } }"
@@ -319,14 +337,15 @@ class EndpointMessageTransportTest : ShouldSpec() {
     private fun setup(
         endpointId: String,
         clock: FakeClock = FakeClock(),
-        endpoint: Endpoint = mockk(relaxed = true)
+        endpoint: Endpoint = mockk(relaxed = true),
+        visitor: Boolean = false
     ): Pair<Conference, EndpointMessageTransport> {
         val conference = mockk<Conference>(relaxed = true) {
             every { isExpired } returns false
             every { localEndpoints } returns emptyList()
         }
         every { endpoint.id } returns endpointId
-        every { endpoint.visitor } returns false
+        every { endpoint.visitor } returns visitor
         every { endpoint.conference } returns conference
 
         return conference to EndpointMessageTransport(endpoint, mockk(relaxed = true), createLogger(), clock)
