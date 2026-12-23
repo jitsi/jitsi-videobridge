@@ -89,6 +89,18 @@ public class EndpointMessageTransport
     private final AtomicBoolean loggedTranscriberIdDrop = new AtomicBoolean(false);
 
     /**
+     * Whether we logged dropping an endpoint message because this endpoint is a visitor, so that it is logged once
+     * rather than per message.
+     */
+    private final AtomicBoolean loggedVisitorMessageDrop = new AtomicBoolean(false);
+
+    /**
+     * Whether we logged dropping an endpoint stats message because this endpoint is a visitor, so that it is logged
+     * once rather than per message.
+     */
+    private final AtomicBoolean loggedVisitorStatsDrop = new AtomicBoolean(false);
+
+    /**
      * Limits the broadcast EndpointMessages that the bridge forwards from this endpoint, or {@code null} if there is no
      * limit.
      */
@@ -618,7 +630,10 @@ public class EndpointMessageTransport
     {
         if (endpoint.getVisitor())
         {
-            getLogger().warn("Not forwarding endpoint message from visitor endpoint");
+            if (loggedVisitorMessageDrop.compareAndSet(false, true))
+            {
+                getLogger().warn("Not forwarding endpoint message from visitor endpoint");
+            }
             return null;
         }
 
@@ -696,7 +711,10 @@ public class EndpointMessageTransport
     {
         if (endpoint.getVisitor())
         {
-            getLogger().warn("Not forwarding endpoint stats from visitor endpoint");
+            if (loggedVisitorStatsDrop.compareAndSet(false, true))
+            {
+                getLogger().warn("Not forwarding endpoint stats from visitor endpoint");
+            }
             return null;
         }
 
