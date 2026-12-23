@@ -283,6 +283,7 @@ class Endpoint @JvmOverloads constructor(
                 conference.requestKeyframe(id, endpointId, ssrc)
         },
         { getOrderedEndpoints() },
+        conference::getEndpointCount,
         diagnosticContext,
         logger
     )
