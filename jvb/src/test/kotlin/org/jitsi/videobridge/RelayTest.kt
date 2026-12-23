@@ -27,6 +27,7 @@ import org.jitsi.utils.secs
 import org.jitsi.utils.time.FakeClock
 import org.jitsi.videobridge.dcsctp.DcSctpTransport
 import org.jitsi.videobridge.relay.Relay
+import org.jitsi.videobridge.websocket.ColibriWebSocket
 import org.jxmpp.jid.impl.JidCreate
 import java.time.Instant
 
@@ -96,6 +97,58 @@ class RelayTest : ConfigTest() {
                         relay.expire()
                         conference.expire()
                     }
+                }
+            }
+            should("not expire a relay while its peer talks on the WebSocket, though consent is not refreshed") {
+                val clock = FakeClock()
+                val conference = Conference(videobridge, "id", name, null, false, clock)
+                val relay = Relay("relay-id", conference, LoggerImpl("test"), "mesh-id", true, true, clock)
+                val webSocket = mockk<ColibriWebSocket>(relaxed = true)
+                try {
+                    // Consent was refreshed when ICE connected, and every later check got a 403. No media flows.
+                    val consent = clock.instant()
+                    relay.transceiver.packetIOActivity.lastIceActivityInstant = consent
+                    val transport = relay.getMessageTransport()
+                    transport.webSocketConnected(webSocket)
+                    repeat(20) {
+                        clock.elapse(15.secs)
+                        relay.shouldExpire() shouldBe false
+                        if (it % 2 == 0) {
+                            transport.webSocketTextReceived(webSocket, "{\"colibriClass\":\"ClientHello\"}")
+                        } else {
+                            transport.webSocketPongReceived(webSocket)
+                        }
+                    }
+                    relay.transceiver.packetIOActivity.lastIncomingActivityInstant shouldBe consent
+
+                    clock.elapse(59.secs)
+                    relay.shouldExpire() shouldBe false
+                    clock.elapse(2.secs)
+                    relay.shouldExpire() shouldBe true
+                } finally {
+                    relay.expire()
+                    conference.expire()
+                }
+            }
+            should("expire a relay whose ICE never connects, though its peer talks on the WebSocket") {
+                val clock = FakeClock()
+                val conference = Conference(videobridge, "id", name, null, false, clock)
+                val relay = Relay("relay-id", conference, LoggerImpl("test"), "mesh-id", true, true, clock)
+                val webSocket = mockk<ColibriWebSocket>(relaxed = true)
+                try {
+                    val transport = relay.getMessageTransport()
+                    transport.webSocketConnected(webSocket)
+                    repeat(8) {
+                        clock.elapse(15.secs)
+                        relay.shouldExpire() shouldBe false
+                        transport.webSocketPongReceived(webSocket)
+                    }
+                    // 120 seconds after creation, ICE has not connected.
+                    clock.elapse(1.secs)
+                    relay.shouldExpire() shouldBe true
+                } finally {
+                    relay.expire()
+                    conference.expire()
                 }
             }
             should("count a packet without a receive time as received when it is handled") {

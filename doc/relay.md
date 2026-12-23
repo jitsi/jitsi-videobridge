@@ -75,9 +75,11 @@ relays, their ICE agents, their sockets and their threads.
    bridges use an SCTP data channel (`jicofo.octo.sctp-datachannels` and `videobridge.sctp.enabled`, both on by
    default), an idle relay still receives SCTP heartbeats. They are sent every 30 seconds plus the round-trip time
    (the dcsctp defaults, which the bridge does not change), so `videobridge.entity-expiration.timeout` must stay well
-   above that, or idle relays expire although both bridges are up. With a WebSocket bridge channel instead, a relay
-   that carries no media depends on consent alone. The bridge also expires a relay whose ICE failed, or did not connect
-   in 2 minutes. The `relays_expired` metric counts these expirations.
+   above that, or idle relays expire although both bridges are up. With a WebSocket bridge channel instead, the
+   messages and keepalive pongs the relay receives on the WebSocket count as activity too. An idle WebSocket gets a
+   ping every `videobridge.websockets.keepalive-ping-interval` (15 seconds by default), which must also stay well
+   below `videobridge.entity-expiration.timeout`. The bridge also expires a relay whose ICE failed, or did not
+   connect in 2 minutes, whatever the WebSocket does. The `relays_expired` metric counts these expirations.
 
 **Known gaps.** Two kinds of conference legitimately have no local endpoints. The bridge does not apply exception 1
 to them, because a wrong expiration silently breaks the conference.

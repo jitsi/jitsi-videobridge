@@ -386,8 +386,19 @@ class RelayMessageTransport(
             return
         }
         VideobridgeMetrics.colibriWebSocketMessagesReceived.inc()
+        relay.webSocketActivity()
         webSocketLastActive = true
         onMessage(ws, message)
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    override fun webSocketPongReceived(ws: ColibriWebSocket) {
+        if (ws != webSocket) {
+            return
+        }
+        relay.webSocketActivity()
     }
 
     /**

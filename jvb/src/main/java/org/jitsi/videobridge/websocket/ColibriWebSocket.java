@@ -45,7 +45,7 @@ public class ColibriWebSocket implements Session.Listener.AutoDemanding
     /**
      * The clock used to compute lastSendTime.
      */
-    private final Clock clock = Clock.systemUTC();
+    private final Clock clock;
 
     /** The last time something was sent on this web socket */
     private Instant lastSendTime = Instant.MIN;
@@ -64,6 +64,19 @@ public class ColibriWebSocket implements Session.Listener.AutoDemanding
         EventHandler eventHandler
     )
     {
+        this(id, eventHandler, Clock.systemUTC());
+    }
+
+    /**
+     * Initializes a new {@link ColibriWebSocket} instance which uses a specific {@link Clock}. Used in tests.
+     */
+    ColibriWebSocket(
+        String id,
+        EventHandler eventHandler,
+        Clock clock
+    )
+    {
+        this.clock = Objects.requireNonNull(clock, "clock");
         this.logger = new LoggerImpl(getClass().getName(), new LogContext(Map.of("id", id)));
         this.eventHandler = Objects.requireNonNull(eventHandler, "eventHandler");
     }
@@ -82,6 +95,16 @@ public class ColibriWebSocket implements Session.Listener.AutoDemanding
     {
         logger.debug(() -> "Received text: " + message);
         eventHandler.webSocketTextReceived(this, message);
+    }
+
+    /**
+     * Handles a pong received on this web socket, in response to one of our keepalive pings.
+     * @param payload the payload of the pong.
+     */
+    @Override
+    public void onWebSocketPong(ByteBuffer payload)
+    {
+        eventHandler.webSocketPongReceived(this);
     }
 
     /**
@@ -135,7 +158,12 @@ public class ColibriWebSocket implements Session.Listener.AutoDemanding
         }
     }
 
-    private void maybeSendPing()
+    /**
+     * Sends a ping if nothing was sent on this web socket in the last keepalive ping interval. Sending a ping does not
+     * count as sending something, so an idle socket gets a ping every interval, even if the scheduler runs this a
+     * little early. Package-private for tests.
+     */
+    void maybeSendPing()
     {
         try
         {
@@ -143,13 +171,12 @@ public class ColibriWebSocket implements Session.Listener.AutoDemanding
             synchronized (this)
             {
                 if (Duration.between(lastSendTime, now).
-                    compareTo(WebsocketServiceConfig.config.getKeepalivePingInterval()) < 0)
+                    compareTo(WebsocketServiceConfig.config.getKeepalivePingInterval()) >= 0)
                 {
                     Session s = session;
                     if (s != null)
                     {
                         s.sendPing(ByteBuffer.allocate(0), Callback.NOOP);
-                        lastSendTime = clock.instant();
                     }
                 }
             }
@@ -193,6 +220,15 @@ public class ColibriWebSocket implements Session.Listener.AutoDemanding
          * @param ws the {@link ColibriWebSocket} from which a message was received.
          */
         void webSocketTextReceived(ColibriWebSocket ws, String message);
+
+        /**
+         * Notifies that a pong has been received from a specific {@link ColibriWebSocket} instance associated with
+         * it.
+         * @param ws the {@link ColibriWebSocket} from which a pong was received.
+         */
+        default void webSocketPongReceived(ColibriWebSocket ws)
+        {
+        }
 
         /**
          * An error occurred for a specific websocket.
