@@ -21,6 +21,7 @@ import io.mockk.clearMocks
 import io.mockk.mockk
 import io.mockk.verify
 import org.eclipse.jetty.websocket.api.Session
+import org.jitsi.utils.ms
 import org.jitsi.utils.secs
 import org.jitsi.utils.time.FakeClock
 
@@ -66,7 +67,7 @@ class ColibriWebSocketTest : ShouldSpec() {
                     clock.elapse(15.secs)
                     webSocket.maybeSendPing()
                     clearMocks(session, answers = false)
-                    clock.elapse(15.secs)
+                    clock.elapse(14900.ms)
                     webSocket.maybeSendPing()
                     verify(exactly = 1) { session.sendPing(any(), any()) }
                 } finally {
