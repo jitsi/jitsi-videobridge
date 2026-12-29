@@ -149,6 +149,16 @@ class PacketCacheTest : ShouldSpec() {
                 packetCache.insert(videoPacket(1, 7))
                 (1..7).filter { packetCache.get(1, it) != null } shouldBe listOf(7)
             }
+            should("discard a reordered packet that is below the packets that were already discarded") {
+                packetCache.insert(videoPacket(1, 10))
+                clock.elapse(4.secs)
+                packetCache.insert(videoPacket(1, 12))
+                packetCache.insert(videoPacket(1, 11))
+                packetCache.get(1, 11).shouldNotBeNull()
+                clock.elapse(4.secs)
+                packetCache.insert(videoPacket(1, 13))
+                (10..13).filter { packetCache.get(1, it) != null } shouldBe listOf(13)
+            }
             should("still work after a jump that is larger than the cache") {
                 packetCache.insert(videoPacket(1, 6 + 3 * CACHE_SIZE))
                 clock.elapse(4.secs)

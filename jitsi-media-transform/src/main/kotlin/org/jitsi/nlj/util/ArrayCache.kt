@@ -257,7 +257,7 @@ open class ArrayCache<T>(
     private fun doForEachDescending(predicate: (T) -> Boolean) {
         if (head == -1) return
 
-        val indexRange = cache[head].index downTo max(cache[head].index - size, 1L)
+        val indexRange = max(cache[head].index - size, 1L)..cache[head].index
         for (i in 0 until size) {
             val position = (head - i) floorMod size
             if (cache[position].index in indexRange) {
