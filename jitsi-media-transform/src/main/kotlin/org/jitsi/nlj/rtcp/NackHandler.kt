@@ -81,6 +81,15 @@ class NackHandler(
     private var numCacheMisses = 0
     private val logger = createChildLogger(parentLogger)
     private var currRtt: Double = -1.0
+
+    /** The max age of a packet that we retransmit, in milliseconds. */
+    val maxAgeMs: Double
+        get() = if (currRtt == -1.0) {
+            maxPacketAge.toMillis().toDouble()
+        } else {
+            Math.max(maxPacketAge.toMillis().toDouble(), maxPacketAgeRtts * currRtt)
+        }
+
     private val budget = RetransmissionBudget(maxRetransmissionBitrate, retransmissionBurst, clock.millis())
 
     init {
@@ -98,11 +107,7 @@ class NackHandler(
     private fun onNackPacket(nackPacket: RtcpFbNackPacket) {
         logger.cdebug { "Nack received for ${nackPacket.mediaSourceSsrc} ${nackPacket.missingSeqNums}" }
         val now = clock.millis()
-        val maxAgeMs = if (currRtt == -1.0) {
-            maxPacketAge.toMillis().toDouble()
-        } else {
-            Math.max(maxPacketAge.toMillis().toDouble(), maxPacketAgeRtts * currRtt)
-        }
+        val maxAgeMs = this.maxAgeMs
 
         // The minimum delay between the first transmission of a packet and its first retransmission is
         // min(0.9 * RTT, RTT - 5 ms), or none when the RTT is unknown. The first NACK for a packet arrives about one

@@ -122,6 +122,41 @@ class PacketCacheTest : ShouldSpec() {
                 packetCache.getPacketInfo(1, 0).shouldNotBeNull()
             }
         }
+        context("A max age") {
+            packetCache.maxAgeMs = 3000
+            // One packet per second, so at the end the ages are 5 s for sequence number 1 to 0 s for 6. 4 is lost.
+            for (seq in listOf(1, 2, 3, 5, 6)) {
+                packetCache.insert(videoPacket(1, seq))
+                if (seq < 6) clock.elapse(if (seq == 3) 2.secs else 1.secs)
+            }
+            should("discard only the packets that are older") {
+                (1..6).filter { packetCache.get(1, it) != null } shouldBe listOf(3, 5, 6)
+                packetCache.getMany(1, 10 * PACKET_LENGTH) shouldHaveSize 3
+            }
+            should("not discard anything without a new packet") {
+                clock.elapse(10.secs)
+                packetCache.get(1, 3).shouldNotBeNull()
+            }
+            should("keep only a new packet that comes after a long pause") {
+                clock.elapse(10.secs)
+                packetCache.insert(videoPacket(1, 7))
+                (1..7).filter { packetCache.get(1, it) != null } shouldBe listOf(7)
+            }
+            should("discard a reordered packet when it gets old") {
+                packetCache.insert(videoPacket(1, 4))
+                packetCache.get(1, 4).shouldNotBeNull()
+                clock.elapse(4.secs)
+                packetCache.insert(videoPacket(1, 7))
+                (1..7).filter { packetCache.get(1, it) != null } shouldBe listOf(7)
+            }
+            should("still work after a jump that is larger than the cache") {
+                packetCache.insert(videoPacket(1, 6 + 3 * CACHE_SIZE))
+                clock.elapse(4.secs)
+                packetCache.insert(videoPacket(1, 7 + 3 * CACHE_SIZE))
+                packetCache.get(1, 6 + 3 * CACHE_SIZE).shouldBeNull()
+                packetCache.get(1, 7 + 3 * CACHE_SIZE).shouldNotBeNull()
+            }
+        }
         context("updateTimestamp for a known SSRC") {
             packetCache.insert(videoPacket(1, 0))
             clock.elapse(100.ms)
