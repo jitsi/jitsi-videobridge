@@ -20,6 +20,7 @@ import org.jitsi.nlj.stats.NodeStatsBlock
 import org.jitsi.nlj.transform.NodeStatsProducer
 import java.lang.Integer.max
 import java.lang.Long.max
+import java.lang.Long.min
 import java.time.Clock
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -44,6 +45,9 @@ open class ArrayCache<T>(
      * The index in [cache] where the item with the highest index is stored.
      */
     private var head = -1
+
+    /** No item in the cache has a lower index, except for items that a jump of the index left out of the window. */
+    private var minIndex = Long.MAX_VALUE
 
     var numInserts = 0
     var numOldInserts = 0
@@ -104,6 +108,7 @@ open class ArrayCache<T>(
         }
 
         numInserts++
+        minIndex = min(minIndex, index)
         cache[position].item?.let { discardItem(it) }
         cache[position].item = cloneItem(item)
         cache[position].index = index
@@ -111,6 +116,33 @@ open class ArrayCache<T>(
         cache[position].timeInserted = timeAdded
         cache[position].timeAddedUpdated = false
         return true
+    }
+
+    /**
+     * Discards the items that were added before [time], from the lowest index up, until it finds one that was not.
+     * Always keeps the item with the highest index.
+     */
+    protected fun discardAddedBefore(time: Long) = if (synchronize) {
+        synchronized(syncRoot) {
+            doDiscardAddedBefore(time)
+        }
+    } else {
+        doDiscardAddedBefore(time)
+    }
+
+    private fun doDiscardAddedBefore(time: Long) {
+        if (head == -1) return
+
+        val headIndex = cache[head].index
+        minIndex = max(minIndex, headIndex - size + 1)
+        while (minIndex < headIndex) {
+            val container = cache[position(minIndex - headIndex)]
+            if (container.index == minIndex) {
+                if (container.timeInserted >= time) return
+                container.clear()
+            }
+            minIndex++
+        }
     }
 
     /**
@@ -225,7 +257,7 @@ open class ArrayCache<T>(
     private fun doForEachDescending(predicate: (T) -> Boolean) {
         if (head == -1) return
 
-        val indexRange = cache[head].index downTo max(cache[head].index - size, 1L)
+        val indexRange = max(cache[head].index - size, 1L)..cache[head].index
         for (i in 0 until size) {
             val position = (head - i) floorMod size
             if (cache[position].index in indexRange) {
@@ -249,17 +281,9 @@ open class ArrayCache<T>(
     }
 
     private fun doFlush() {
-        for (container in cache) {
-            with(container) {
-                index = -1
-                item?.let { discardItem(it) }
-                item = null
-                timeAdded = -1
-                timeInserted = -1
-                timeAddedUpdated = false
-            }
-        }
+        cache.forEach { it.clear() }
         head = -1
+        minIndex = Long.MAX_VALUE
     }
 
     override fun getNodeStats(): NodeStatsBlock = NodeStatsBlock("ArrayCache").apply {
@@ -282,6 +306,15 @@ open class ArrayCache<T>(
         /** Whether [updateTimeAdded] set [timeAdded] after the item was added. */
         var timeAddedUpdated: Boolean = false
     ) {
+        internal fun clear() {
+            index = -1
+            item?.let { discardItem(it) }
+            item = null
+            timeAdded = -1
+            timeInserted = -1
+            timeAddedUpdated = false
+        }
+
         fun clone(shouldCloneItem: Boolean): Container = Container(
             item?.let { if (shouldCloneItem) cloneItem(it) else it },
             index,

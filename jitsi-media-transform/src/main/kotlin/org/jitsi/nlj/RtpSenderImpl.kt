@@ -74,6 +74,7 @@ import org.jitsi.utils.queue.CountingErrorHandler
 import java.time.Duration
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.ScheduledExecutorService
+import kotlin.math.ceil
 
 class RtpSenderImpl(
     val id: String,
@@ -195,6 +196,7 @@ class RtpSenderImpl(
         }
 
         nackHandler = NackHandler(outgoingPacketCache.getPacketCache(), outgoingRtxRoot, logger)
+        updatePacketCacheMaxAge()
         rtcpEventNotifier.addRtcpEventListener(nackHandler)
         rtcpEventNotifier.addRtcpEventListener(transportCcEngine)
 
@@ -243,8 +245,14 @@ class RtpSenderImpl(
         )
     }
 
+    /** The cache does not need to keep the packets that [nackHandler] does not retransmit because of their age. */
+    private fun updatePacketCacheMaxAge() {
+        outgoingPacketCache.getPacketCache().maxAgeMs = ceil(nackHandler.maxAgeMs).toLong()
+    }
+
     override fun onRttUpdate(newRttMs: Double) {
         nackHandler.onRttUpdate(newRttMs)
+        updatePacketCacheMaxAge()
         keyframeRequester.onRttUpdate(newRttMs)
         transportCcEngine.onRttUpdate(Duration.ofNanos((newRttMs * 1e6).toLong()))
     }

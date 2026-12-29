@@ -53,6 +53,13 @@ class PacketCache(
     private var stopped = false
 
     /**
+     * The max age of the packets to keep, in milliseconds. Older packets of an SSRC are discarded when a new packet
+     * with this SSRC is inserted.
+     */
+    @Volatile
+    var maxAgeMs: Long = Long.MAX_VALUE
+
+    /**
      * Gets the cache for [ssrc], and creates it if it does not exist. Call this only from [insert]. A lookup must use
      * [findCache].
      */
@@ -90,7 +97,8 @@ class PacketCache(
     /**
      * Stores a copy of the given packet in the cache.
      */
-    fun insert(packet: RtpPacket) = !stopped && packetPredicate(packet) && getOrCreateCache(packet.ssrc).insert(packet)
+    fun insert(packet: RtpPacket) = !stopped && packetPredicate(packet) &&
+        getOrCreateCache(packet.ssrc).insert(packet, maxAgeMs)
 
     /**
      * Gets a copy of the packet in the cache with the given SSRC and sequence number, if the cache contains it.
@@ -221,9 +229,16 @@ class RtpPacketCache(
         return super.containsIndex(index)
     }
 
-    fun insert(rtpPacket: RtpPacket): Boolean {
+    /**
+     * Stores a copy of the packet, and discards the packets that are older than [maxAgeMs].
+     */
+    fun insert(rtpPacket: RtpPacket, maxAgeMs: Long = Long.MAX_VALUE): Boolean {
         val index = rtpSequenceIndexTracker.update(rtpPacket.sequenceNumber)
-        return super.insertItem(rtpPacket, index)
+        return super.insertItem(rtpPacket, index).also {
+            if (maxAgeMs != Long.MAX_VALUE) {
+                discardAddedBefore(clock.millis() - maxAgeMs)
+            }
+        }
     }
 
     fun updateTimestamp(seqNum: Int, timeAdded: Long) {
